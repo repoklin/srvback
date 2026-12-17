@@ -1,11 +1,11 @@
 package com.repoklin.srvback.controller
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.repoklin.srvback.security.JwtService
+import com.repoklin.srvback.service.UserService
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
@@ -18,7 +18,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 @ActiveProfiles("test")
 class AuthControllerRoutesTest(
     @Autowired val mockMvc: MockMvc,
-    @Autowired val objectMapper: ObjectMapper
+    @Autowired val userService: UserService,
+    @Autowired val jwtService: JwtService
 ) {
     @Test
     fun `nao deve acessar rota protegida sem token`() {
@@ -39,29 +40,27 @@ class AuthControllerRoutesTest(
 
     @Test
     fun `deve acessar rota protegida com token valido`() {
-        // 1. registra usuário
-        val register = mapOf("email" to "rota@teste.com", "password" to "123456")
-        mockMvc.post("/api/auth/register") {
-            contentType = MediaType.APPLICATION_JSON
-            content = objectMapper.writeValueAsString(register)
-        }
-
-        // 2. faz login e pega token
-        val login = mapOf("email" to "rota@teste.com", "password" to "123456")
-        val result = mockMvc.post("/api/auth/login") {
-            contentType = MediaType.APPLICATION_JSON
-            content = objectMapper.writeValueAsString(login)
-        }.andReturn()
-
-        val responseJson = result.response.contentAsString
-        val token = objectMapper.readTree(responseJson).get("token").asText()
-
-        // 3. acessa rota protegida com token válido
+        val user = userService.findOrCreateExternalUser("rota-google@teste.com")
+        val token = jwtService.generateToken(user.email, user.id!!)
         mockMvc.get("/api/test/protected") {
             header("Authorization", "Bearer $token")
         }.andExpect {
             status { isOk() }
-            jsonPath("$.email").value("rota@teste.com")
+            jsonPath("$.email").value(user.email)
+        }
+    }
+
+    @Test
+    fun `nao deve expor rotas de cadastro ou senha`() {
+        val user = userService.findOrCreateExternalUser("rotas-google@teste.com")
+        val token = jwtService.generateToken(user.email, user.id!!)
+
+        listOf("/api/auth/register", "/api/auth/login").forEach { path ->
+            mockMvc.post(path) {
+                header("Authorization", "Bearer $token")
+            }.andExpect {
+                status().isNotFound
+            }
         }
     }
 }
