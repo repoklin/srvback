@@ -26,7 +26,13 @@ jobs:
           java-version: "21"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Run tests
-        run: ./gradlew test --no-daemon
-      - name: Build executable JAR
-        run: ./gradlew bootJar --no-daemon
+      - name: Set up Node.js for Firebase Emulator Suite
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+      - name: Run tests and build with Firestore Emulator
+        env:
+          CI: "true"
+        run: firebase emulators:exec --only firestore --project kripta-test "./gradlew test bootJar --no-daemon"
