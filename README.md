@@ -62,7 +62,13 @@ Protected endpoints require the Firebase ID token directly as a Bearer token. No
 ./gradlew bootJar
 ```
 
-Use the Firestore Emulator for integration tests and local data. Production credentials must not be used in CI. The emulator host can be set with `FIRESTORE_EMULATOR_HOST`; configure a separate Firebase Auth emulator for token integration tests.
+Use the Firestore Emulator for integration tests and local data. The repository includes a Firebase Emulator configuration. CI installs the Firebase CLI and runs:
+
+```sh
+firebase emulators:exec --only firestore --project kripta-test "./gradlew test bootJar --no-daemon"
+```
+
+The repository integration test exercises owner isolation and CRUD against the emulator. Production credentials must not be used in CI. Configure the Firebase Auth Emulator separately for token integration tests.
 
 ## Security notes
 
