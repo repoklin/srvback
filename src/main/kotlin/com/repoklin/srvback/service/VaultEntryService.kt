@@ -5,34 +5,115 @@ import com.repoklin.srvback.model.VaultKind
 import com.repoklin.srvback.repository.VaultEntryRepository
 import org.springframework.stereotype.Service
 import java.time.Instant
+import java.util.Base64
 
 @Service
 class VaultEntryService(private val repository: VaultEntryRepository) {
-    fun listByUid(uid: String): List<VaultEntry> = repository.findAllByUid(uid)
-
-    fun create(uid: String, kind: VaultKind, title: String, encryptedPayload: String, iv: String, favorite: Boolean): VaultEntry {
-        validate(title, encryptedPayload, iv)
-        return repository.save(VaultEntry(
-            id = "", uid = uid, kind = kind, title = title.trim(), encryptedPayload = encryptedPayload,
-            iv = iv, favorite = favorite, createdAt = Instant.EPOCH, updatedAt = Instant.now()
-        ))
+    companion object {
+        const val ENCRYPTION_ALGORITHM = "AES-256-GCM"
+        const val CURRENT_SCHEMA_VERSION = 1
+        private const val MAX_CIPHERTEXT_BASE64_CHARS = 1_400_000
+        private const val NONCE_BYTES = 12
+        private const val MIN_GCM_CIPHERTEXT_BYTES = 16
+        private val ENTRY_ID = Regex("[a-f0-9]{32}")
     }
 
-    fun update(id: String, uid: String, kind: VaultKind, title: String, encryptedPayload: String, iv: String, favorite: Boolean): VaultEntry {
-        validate(title, encryptedPayload, iv)
+    fun listByUid(uid: String): List<VaultEntry> {
+        require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
+        return repository.findAllByUid(uid)
+    }
+
+    fun create(
+        uid: String,
+        id: String,
+        kind: VaultKind,
+        title: String,
+        algorithm: String,
+        schemaVersion: Int,
+        nonce: String,
+        ciphertext: String,
+        favorite: Boolean
+    ): VaultEntry {
+        validate(uid, id, title, algorithm, schemaVersion, nonce, ciphertext)
+        val now = Instant.now()
+        return repository.create(
+            VaultEntry(
+                id = id,
+                uid = uid,
+                kind = kind,
+                title = title.trim(),
+                algorithm = algorithm,
+                schemaVersion = schemaVersion,
+                nonce = nonce,
+                ciphertext = ciphertext,
+                favorite = favorite,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    fun update(
+        id: String,
+        uid: String,
+        requestId: String,
+        kind: VaultKind,
+        title: String,
+        algorithm: String,
+        schemaVersion: Int,
+        nonce: String,
+        ciphertext: String,
+        favorite: Boolean
+    ): VaultEntry {
+        require(id == requestId) { "Vault entry ID in the URL and payload must match" }
+        validate(uid, id, title, algorithm, schemaVersion, nonce, ciphertext)
         val existing = repository.findById(uid, id) ?: throw NoSuchElementException("Vault entry not found")
-        return repository.save(existing.copy(
-            kind = kind, title = title.trim(), encryptedPayload = encryptedPayload, iv = iv, favorite = favorite
-        ))
+        return repository.save(
+            existing.copy(
+                kind = kind,
+                title = title.trim(),
+                algorithm = algorithm,
+                schemaVersion = schemaVersion,
+                nonce = nonce,
+                ciphertext = ciphertext,
+                favorite = favorite,
+                updatedAt = Instant.now()
+            )
+        )
     }
 
     fun delete(id: String, uid: String) {
+        if (!ENTRY_ID.matches(id)) throw IllegalArgumentException("Invalid vault entry ID")
         if (!repository.delete(uid, id)) throw NoSuchElementException("Vault entry not found")
     }
 
-    private fun validate(title: String, payload: String, iv: String) {
+    private fun validate(
+        uid: String,
+        id: String,
+        title: String,
+        algorithm: String,
+        schemaVersion: Int,
+        nonce: String,
+        ciphertext: String
+    ) {
+        require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
+        require(ENTRY_ID.matches(id)) { "Invalid client-generated vault entry ID" }
         require(title.isNotBlank() && title.length <= 160) { "Invalid title" }
-        require(payload.isNotBlank() && payload.length <= 1_000_000) { "Invalid encrypted payload" }
-        require(iv.isNotBlank() && iv.length <= 128) { "Invalid encryption nonce" }
+        require(algorithm == ENCRYPTION_ALGORITHM) { "Unsupported vault encryption algorithm" }
+        require(schemaVersion == CURRENT_SCHEMA_VERSION) { "Unsupported vault schema version" }
+        require(nonce.isNotBlank() && ciphertext.isNotBlank()) { "Encrypted payload is incomplete" }
+        require(ciphertext.length <= MAX_CIPHERTEXT_BASE64_CHARS) { "Encrypted payload is too large" }
+
+        val nonceBytes = decodeBase64(nonce, "Invalid AES-GCM nonce")
+        val ciphertextBytes = decodeBase64(ciphertext, "Invalid AES-GCM ciphertext")
+        require(nonceBytes.size == NONCE_BYTES) { "AES-GCM nonce must be 96 bits" }
+        require(ciphertextBytes.size >= MIN_GCM_CIPHERTEXT_BYTES) { "AES-GCM ciphertext is missing its authentication tag" }
     }
+
+    private fun decodeBase64(value: String, message: String): ByteArray =
+        try {
+            Base64.getDecoder().decode(value)
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException(message)
+        }
 }
