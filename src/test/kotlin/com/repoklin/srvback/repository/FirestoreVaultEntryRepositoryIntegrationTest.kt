@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.time.Instant
-import java.util.Date
+import java.util.Base64
 import java.util.UUID
 
 class FirestoreVaultEntryRepositoryIntegrationTest {
@@ -24,28 +24,34 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
         val firestore: Firestore = FirestoreOptions.newBuilder()
             .setProjectId("kripta-test")
             .setEmulatorHost(emulatorHost)
-            .setCredentials(GoogleCredentials.create(AccessToken("owner", Date(Long.MAX_VALUE))))
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
             .build()
             .service
 
         val repository = VaultEntryRepository(firestore)
         val ownerUid = "owner-${UUID.randomUUID()}"
         val otherUid = "other-${UUID.randomUUID()}"
+        val entryId = UUID.randomUUID().toString().replace("-", "")
+        val nonce = Base64.getEncoder().encodeToString(ByteArray(12))
+        val ciphertext = Base64.getEncoder().encodeToString(ByteArray(32))
         try {
-            val created = repository.save(
+            val created = repository.create(
                 VaultEntry(
-                    id = "",
+                    id = entryId,
                     uid = ownerUid,
                     kind = VaultKind.NOTE,
                     title = "Encrypted test note",
-                    encryptedPayload = "ciphertext-v1",
-                    iv = "nonce-v1",
+                    algorithm = "AES-256-GCM",
+                    schemaVersion = 1,
+                    nonce = nonce,
+                    ciphertext = ciphertext,
                     favorite = false,
                     createdAt = Instant.EPOCH,
                     updatedAt = Instant.EPOCH
                 )
             )
 
+            assertEquals(entryId, created.id)
             assertNotNull(created.id)
             assertEquals(1, repository.findAllByUid(ownerUid).size)
             assertEquals(0, repository.findAllByUid(otherUid).size)
