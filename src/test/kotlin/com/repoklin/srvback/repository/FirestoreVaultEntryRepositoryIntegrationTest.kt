@@ -143,7 +143,20 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertEquals(firstFingerprint, first.keyFingerprint)
             assertEquals(firstFingerprint, service.registerOrVerify(uid, firstFingerprint, 1).keyFingerprint)
 
-            // Empty vaults can safely reinitialize because no ciphertext references the old key.
+            val pendingTransferId = UUID.randomUUID().toString().replace("-", "")
+            firestore.collection("users").document(uid).collection("vaultKeyTransfers")
+                .document(pendingTransferId)
+                .set(mapOf(
+                    "expiresAt" to java.util.Date.from(Instant.now().plusSeconds(300)),
+                    "ciphertext" to "opaque"
+                )).get()
+            assertThrows(VaultKeyConflictException::class.java) {
+                service.registerOrVerify(uid, secondFingerprint, 1)
+            }
+            firestore.collection("users").document(uid).collection("vaultKeyTransfers")
+                .document(pendingTransferId).delete().get()
+
+            // Empty vaults can safely reinitialize only when no ciphertext or pending transfer exists.
             assertEquals(secondFingerprint, service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint)
 
             firestore.collection("users").document(uid).collection("vaultEntries")
