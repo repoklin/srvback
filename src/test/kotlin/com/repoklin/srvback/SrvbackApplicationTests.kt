@@ -38,6 +38,7 @@ class VaultEntryServiceTests {
     ) = service.create(
         uid = "firebase-uid-123",
         id = validId,
+        keyFingerprint = "f".repeat(64),
         kind = VaultKind.NOTE,
         title = title,
         algorithm = algorithm,
@@ -66,7 +67,7 @@ class VaultEntryServiceTests {
         assertThrows(IllegalArgumentException::class.java) { create(schemaVersion = 99) }
         assertThrows(IllegalArgumentException::class.java) {
             service.create(
-                "firebase-uid-123", "invalid-id", VaultKind.NOTE, "Private note",
+                "firebase-uid-123", "invalid-id", "f".repeat(64), VaultKind.NOTE, "Private note",
                 VaultEntryService.ENCRYPTION_ALGORITHM, 1, validNonce, validCiphertext, false
             )
         }
