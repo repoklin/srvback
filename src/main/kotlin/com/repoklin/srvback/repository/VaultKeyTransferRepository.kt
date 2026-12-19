@@ -17,7 +17,7 @@ class VaultKeyTransferRepository(private val firestore: Firestore) {
                 "schemaVersion" to transfer.schemaVersion,
                 "nonce" to transfer.nonce,
                 "ciphertext" to transfer.ciphertext,
-                "expiresAt" to transfer.expiresAt.toString()
+                "expiresAt" to java.util.Date.from(transfer.expiresAt)
             )
         ).get()
         return transfer
@@ -41,9 +41,11 @@ class VaultKeyTransferRepository(private val firestore: Firestore) {
                 return@runTransaction null
             }
 
-            val expiresAt = runCatching {
-                Instant.parse(data["expiresAt"] as String)
-            }.getOrNull()
+            val expiresAt = when (val rawExpiry = data["expiresAt"]) {
+                is java.util.Date -> rawExpiry.toInstant()
+                is String -> runCatching { Instant.parse(rawExpiry) }.getOrNull()
+                else -> null
+            }
 
             if (expiresAt == null || !expiresAt.isAfter(Instant.now())) {
                 transaction.delete(reference)
