@@ -206,6 +206,11 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
                 repository.save(created.copy(keyFingerprint = staleFingerprint, favorite = true))
             }
             assertEquals(false, repository.findById(uid, id)?.favorite)
+            assertThrows(VaultKeyConflictException::class.java) {
+                repository.delete(uid, id, staleFingerprint)
+            }
+            assertEquals(true, repository.delete(uid, id, validFingerprint))
+            assertNull(repository.findById(uid, id))
         } finally {
             firestore.close()
         }
