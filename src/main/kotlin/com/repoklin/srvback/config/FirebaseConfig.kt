@@ -1,6 +1,8 @@
 package com.repoklin.srvback.config
 
+import com.google.auth.oauth2.AccessToken
 import com.google.auth.oauth2.GoogleCredentials
+import com.google.auth.oauth2.NoCredentials
 import com.google.cloud.firestore.Firestore
 import com.google.cloud.firestore.FirestoreOptions
 import com.google.firebase.FirebaseApp
@@ -9,21 +11,24 @@ import com.google.firebase.auth.FirebaseAuth
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import java.io.IOException
 
 @Configuration
 class FirebaseConfig(
     @Value("${firebase.project-id}") private val projectId: String,
     @Value("${firebase.database-id:(default)}") private val databaseId: String,
-    @Value("${firebase.emulator-host:}") private val firestoreEmulatorHost: String
+    @Value("${firebase.emulator-host:}") private val firestoreEmulatorHost: String,
+    @Value("${firebase.auth-emulator-host:}") private val authEmulatorHost: String
 ) {
+    private fun credentials(): GoogleCredentials =
+        if (authEmulatorHost.isNotBlank()) GoogleCredentials.create(AccessToken("owner", null))
+        else GoogleCredentials.getApplicationDefault()
+
     @Bean
     fun firebaseApp(): FirebaseApp {
         FirebaseApp.getApps().firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }?.let { return it }
-        val credentials = GoogleCredentials.getApplicationDefault()
         return FirebaseApp.initializeApp(
             FirebaseOptions.builder()
-                .setCredentials(credentials)
+                .setCredentials(credentials())
                 .setProjectId(projectId)
                 .build()
         )
@@ -34,17 +39,17 @@ class FirebaseConfig(
 
     @Bean
     fun firestore(): Firestore {
-        val builder = FirestoreOptions.newBuilder()
-            .setProjectId(projectId)
-            .setCredentials(GoogleCredentials.getApplicationDefault())
-        if (databaseId.isNotBlank() && databaseId != "(default)") {
-            builder.setDatabaseId(databaseId)
-        }
+        val builder = FirestoreOptions.newBuilder().setProjectId(projectId)
         if (firestoreEmulatorHost.isNotBlank()) {
-            val parts = firestoreEmulatorHost.split(":")
-            require(parts.size == 2) { "FIRESTORE_EMULATOR_HOST must be host:port" }
+            require(firestoreEmulatorHost.matches(Regex("[A-Za-z0-9.\\-]+:[0-9]{1,5}"))) {
+                "FIRESTORE_EMULATOR_HOST must be host:port"
+            }
             builder.setEmulatorHost(firestoreEmulatorHost)
+            builder.setCredentials(NoCredentials.getInstance())
+        } else {
+            builder.setCredentials(GoogleCredentials.getApplicationDefault())
         }
+        if (databaseId.isNotBlank() && databaseId != "(default)") builder.setDatabaseId(databaseId)
         return builder.build().service
     }
 }
