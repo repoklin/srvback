@@ -66,7 +66,9 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertEquals(0, repository.findAllByUid(otherUid).size)
             assertNotNull(repository.findById(ownerUid, created.id))
             assertNull(repository.findById(otherUid, created.id))
-            assertFalse(repository.delete(otherUid, created.id))
+            assertThrows(VaultKeyConflictException::class.java) {
+                repository.delete(otherUid, created.id, keyFingerprint)
+            }
             assertNotNull(repository.findById(ownerUid, created.id))
 
             val updated = repository.save(created.copy(favorite = true, title = "Updated encrypted note"))
