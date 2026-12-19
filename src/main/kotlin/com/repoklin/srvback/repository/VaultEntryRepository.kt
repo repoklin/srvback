@@ -6,6 +6,7 @@ import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
 import org.springframework.stereotype.Repository
 import java.time.Instant
+import java.util.concurrent.ExecutionException
 
 @Repository
 class VaultEntryRepository(private val firestore: Firestore) {
@@ -31,7 +32,8 @@ class VaultEntryRepository(private val firestore: Firestore) {
         val metadataRef = keyMetadata(entry.uid)
         val entryRef = collection(entry.uid).document(entry.id)
 
-        return firestore.runTransaction<VaultEntry> { transaction ->
+        return try {
+            firestore.runTransaction<VaultEntry> { transaction ->
             val metadata = transaction.get(metadataRef).get()
             val existing = transaction.get(entryRef).get()
 
@@ -42,7 +44,10 @@ class VaultEntryRepository(private val firestore: Firestore) {
 
             transaction.set(entryRef, toMap(created))
             created
-        }.get()
+            }.get()
+        } catch (error: ExecutionException) {
+            throw (error.cause as? RuntimeException) ?: IllegalStateException("Vault write failed", error.cause ?: error)
+        }
     }
 
     /**
