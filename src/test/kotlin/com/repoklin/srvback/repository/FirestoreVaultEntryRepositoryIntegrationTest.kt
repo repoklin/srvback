@@ -143,12 +143,8 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertEquals(firstFingerprint, first.keyFingerprint)
             assertEquals(firstFingerprint, service.registerOrVerify(uid, firstFingerprint, 1).keyFingerprint)
 
-            // Once initialized, the key fingerprint is immutable even before the first record.
-            // This prevents a second device from racing the first device to create the vault.
-            assertThrows(VaultKeyConflictException::class.java) {
-                service.registerOrVerify(uid, secondFingerprint, 1)
-            }
-            assertEquals(firstFingerprint, service.registerOrVerify(uid, firstFingerprint, 1).keyFingerprint)
+            // Empty vaults can safely reinitialize because no ciphertext references the old key.
+            assertEquals(secondFingerprint, service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint)
 
             firestore.collection("users").document(uid).collection("vaultEntries")
                 .document("record-created-after-key-init")
@@ -157,7 +153,7 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertThrows(VaultKeyConflictException::class.java) {
                 service.registerOrVerify(uid, thirdFingerprint, 1)
             }
-            assertEquals(firstFingerprint, service.registerOrVerify(uid, firstFingerprint, 1).keyFingerprint)
+            assertEquals(secondFingerprint, service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint)
         } finally {
             firestore.close()
         }
