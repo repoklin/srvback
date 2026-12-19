@@ -1,11 +1,12 @@
 package com.repoklin.srvback.security
 
-import com.repoklin.srvback.model.User
-import com.repoklin.srvback.security.JwtService
-import com.repoklin.srvback.service.UserService
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.repoklin.srvback.service.AuthenticatedUser
+import com.repoklin.srvback.service.FirebaseAuthService
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.HttpHeaders
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
@@ -13,35 +14,25 @@ import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
-class JwtAuthenticationFilter(
-    private val jwtService: JwtService,
-    private val userService: UserService
+class FirebaseAuthenticationFilter(
+    private val authService: FirebaseAuthService,
+    private val mapper: ObjectMapper
 ) : OncePerRequestFilter() {
-
-    override fun doFilterInternal(
-        request: HttpServletRequest,
-        response: HttpServletResponse,
-        filterChain: FilterChain
-    ) {
-        val header = request.getHeader("Authorization")
-
-        if (header != null && header.startsWith("Bearer ")) {
-            val token = header.substring(7)
-
-            val username = jwtService.extractUsernameSafe(token)
-            val userId = jwtService.extractUserIdSafe(token)
-
-            if (username != null && userId != null &&
-                SecurityContextHolder.getContext().authentication == null
-            ) {
-                val user: User = userService.findById(userId)
-                val auth = UsernamePasswordAuthenticationToken(
-                    user, null, listOf(SimpleGrantedAuthority("ROLE_USER"))
-                )
-                SecurityContextHolder.getContext().authentication = auth
-            }
+    override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
+        val header = request.getHeader(HttpHeaders.AUTHORIZATION)
+        if (header != null) {
+            if (!header.startsWith("Bearer ", ignoreCase = true)) { reject(response); return }
+            val principal = try { authService.verifyIdToken(header.substringAfter(' ').trim()) }
+            catch (_: Exception) { reject(response); return }
+            SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(
+                principal, null, listOf(SimpleGrantedAuthority("ROLE_USER"))
+            )
         }
-
-        filterChain.doFilter(request, response)
+        chain.doFilter(request, response)
+    }
+    private fun reject(response: HttpServletResponse) {
+        response.status = HttpServletResponse.SC_UNAUTHORIZED
+        response.contentType = "application/json"
+        mapper.writeValue(response.writer, mapOf("error" to "Unauthorized"))
     }
 }
