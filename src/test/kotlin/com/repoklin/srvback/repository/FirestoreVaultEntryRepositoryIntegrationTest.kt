@@ -34,7 +34,10 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             .service
 
         val repository = VaultEntryRepository(firestore)
+        val keyMetadataService = VaultKeyMetadataService(VaultKeyMetadataRepository(firestore))
         val ownerUid = "owner-${UUID.randomUUID()}"
+        val keyFingerprint = "a".repeat(64)
+        keyMetadataService.registerOrVerify(ownerUid, keyFingerprint, 1)
         val otherUid = "other-${UUID.randomUUID()}"
         val entryId = UUID.randomUUID().toString().replace("-", "")
         val nonce = Base64.getEncoder().encodeToString(ByteArray(12))
@@ -44,6 +47,7 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
                 VaultEntry(
                     id = entryId,
                     uid = ownerUid,
+                    keyFingerprint = keyFingerprint,
                     kind = VaultKind.NOTE,
                     title = "Encrypted test note",
                     algorithm = "AES-256-GCM",
@@ -153,6 +157,54 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
                 secondFingerprint,
                 service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint
             )
+        } finally {
+            firestore.close()
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
+    fun vaultWritesRejectStaleFingerprintAtomically() {
+        val firestore = FirestoreOptions.newBuilder()
+            .setProjectId("kripta-test")
+            .setEmulatorHost(System.getenv("FIRESTORE_EMULATOR_HOST"))
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
+            .build()
+            .service
+        val repository = VaultEntryRepository(firestore)
+        val metadataService = VaultKeyMetadataService(VaultKeyMetadataRepository(firestore))
+        val uid = "fingerprint-write-${UUID.randomUUID()}"
+        val validFingerprint = "1".repeat(64)
+        val staleFingerprint = "2".repeat(64)
+        val id = UUID.randomUUID().toString().replace("-", "")
+        metadataService.registerOrVerify(uid, validFingerprint, 1)
+
+        fun entry(fingerprint: String, entryId: String = id) = VaultEntry(
+            id = entryId,
+            uid = uid,
+            keyFingerprint = fingerprint,
+            kind = VaultKind.NOTE,
+            title = "Opaque",
+            algorithm = "AES-256-GCM",
+            schemaVersion = 1,
+            nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+            ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+            favorite = false,
+            createdAt = Instant.EPOCH,
+            updatedAt = Instant.EPOCH
+        )
+
+        try {
+            assertThrows(VaultKeyConflictException::class.java) {
+                repository.create(entry(staleFingerprint))
+            }
+            val created = repository.create(entry(validFingerprint))
+            assertEquals(validFingerprint, created.keyFingerprint)
+
+            assertThrows(VaultKeyConflictException::class.java) {
+                repository.save(created.copy(keyFingerprint = staleFingerprint, favorite = true))
+            }
+            assertEquals(false, repository.findById(uid, id)?.favorite)
         } finally {
             firestore.close()
         }
