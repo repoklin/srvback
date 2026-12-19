@@ -84,6 +84,7 @@ jobs:
             exit 1
           fi
 
+          export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           ./gradlew test bootJar --no-daemon
