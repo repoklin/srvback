@@ -11,7 +11,9 @@ updating the root submodule pointer.
 - The client sends its Firebase ID token as `Authorization: Bearer <token>`.
 - The API verifies ID tokens with Firebase Admin SDK and uses the verified Firebase UID.
 - Cloud Firestore stores vault documents under `users/{uid}/vaultEntries/{entryId}`.
-- Sensitive payloads must be encrypted by the client. The backend stores opaque ciphertext and nonce metadata; it must never decrypt vault contents.
+- AES-256-GCM client encryption protects vault entry fields. The backend stores only the versioned opaque envelope and generic metadata.
+- A random client-side key fingerprint is registered once per Firebase UID; vault writes atomically verify it inside Firestore transactions.
+- Trusted-device key transfer uses a five-minute, single-use AES-GCM envelope. The wrapping secret is shared out-of-band and never sent to the backend.
 - PostgreSQL, JPA, custom application JWTs, and email/password authentication are not part of this backend.
 
 ## Firebase configuration
@@ -51,6 +53,9 @@ The UID comes exclusively from the verified Firebase ID token, never from a requ
 - `POST /api/vault` creates a record.
 - `PUT /api/vault/{id}` updates a record.
 - `DELETE /api/vault/{id}` deletes a record.
+- `POST /api/vault/key/initialize` registers/verifies the immutable SHA-256 fingerprint of the client's random vault key.
+- `POST /api/vault/key-transfers` creates a five-minute encrypted device-key transfer.
+- `POST /api/vault/key-transfers/{id}/claim` atomically claims a transfer once.
 - `GET /actuator/health` reports service health.
 
 Protected endpoints require the Firebase ID token directly as a Bearer token. No secondary application JWT is issued.
@@ -62,14 +67,22 @@ Protected endpoints require the Firebase ID token directly as a Bearer token. No
 ./gradlew bootJar
 ```
 
-Use the Firestore Emulator for integration tests and local data. The repository includes a Firebase Emulator configuration. CI installs the Firebase CLI and runs:
+Use the Firestore and Authentication Emulators for integration tests and local data. The repository includes a Firebase Emulator configuration.
 
 ```sh
-firebase emulators:exec --only firestore --project kripta-test "./gradlew test bootJar --no-daemon"
+firebase emulators:start --only firestore,auth --project kripta-test
 ```
 
-The repository integration test exercises owner isolation and CRUD against the emulator. Production credentials must not be used in CI. Configure the Firebase Auth Emulator separately for token integration tests.
+In another shell, set the emulator environment and run the suite:
+
+```sh
+export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+export FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
+./gradlew test bootJar --no-daemon
+```
+
+CI starts both emulators, waits for readiness, exports the same variables, and then runs Gradle. Integration tests cover Firestore CRUD, owner isolation, atomic key-fingerprint checks, one-time device transfers, and Firebase Auth token verification for Google/non-Google providers, verified email, expiry, revocation, and wrong-project claims. Emulator-issued tokens are accepted only while the emulator environment variable is set; never set it in production.
 
 ## Security notes
 
-The backend is intentionally unable to decrypt vault data. Never log ID tokens, App Check tokens, encrypted payloads, passwords, seed phrases, or personal secret fields. App Check enforcement must be enabled once the corresponding platform attestation providers are configured for all supported clients.
+The backend is intentionally unable to decrypt vault data. Never log ID tokens, App Check tokens, encrypted payloads, passwords, seed phrases, or personal secret fields. Protected endpoints verify both Firebase ID tokens and Firebase App Check tokens. Local emulator bypass is explicit and test-only. App Check must remain enabled in production, with provider setup completed for each shipped client. Desktop production attestation is not implemented yet, so Desktop is not a production-supported target while App Check is enforced.
