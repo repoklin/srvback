@@ -74,7 +74,7 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertEquals("Updated encrypted note", repository.findById(ownerUid, created.id)?.title)
             assertEquals(1, repository.findAllByUid(ownerUid).size)
 
-            assertEquals(true, repository.delete(ownerUid, created.id))
+            assertEquals(true, repository.delete(ownerUid, created.id, keyFingerprint))
             assertNull(repository.findById(ownerUid, created.id))
         } finally {
             firestore.close()
