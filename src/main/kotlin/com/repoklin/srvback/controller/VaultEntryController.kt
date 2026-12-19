@@ -89,8 +89,12 @@ class VaultEntryController(private val service: VaultEntryService) {
         )
 
     @DeleteMapping("/{id}")
-    fun delete(@PathVariable id: String, @AuthenticationPrincipal user: AuthenticatedUser): ResponseEntity<Map<String, Boolean>> {
-        service.delete(id, user.uid)
+    fun delete(
+        @PathVariable id: String,
+        @RequestParam keyFingerprint: String,
+        @AuthenticationPrincipal user: AuthenticatedUser
+    ): ResponseEntity<Map<String, Boolean>> {
+        service.delete(id, user.uid, keyFingerprint)
         return ResponseEntity.ok(mapOf("deleted" to true))
     }
 
