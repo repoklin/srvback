@@ -6,12 +6,12 @@ enum class VaultKind { CREDENTIAL, CRYPTO, PAYMENT, IDENTITY, NOTE }
 
 /**
  * Opaque, client-encrypted vault record.
- *
  * The backend never receives or persists decrypted vault fields.
  */
 data class VaultEntry(
     val id: String,
     val uid: String,
+    val keyFingerprint: String,
     val kind: VaultKind,
     val title: String,
     val algorithm: String,
