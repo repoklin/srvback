@@ -8,6 +8,7 @@ import com.google.cloud.firestore.FirestoreOptions
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.appcheck.FirebaseAppCheck
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -36,6 +37,9 @@ class FirebaseConfig(
 
     @Bean
     fun firebaseAuth(app: FirebaseApp): FirebaseAuth = FirebaseAuth.getInstance(app)
+
+    @Bean
+    fun firebaseAppCheck(app: FirebaseApp): FirebaseAppCheck = FirebaseAppCheck.getInstance(app)
 
     @Bean
     fun firestore(): Firestore {
