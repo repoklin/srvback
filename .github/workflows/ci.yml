@@ -67,8 +67,8 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 90); do
-            if curl --silent --fail http://127.0.0.1:8080/ >/dev/null &&
-               curl --silent --fail http://127.0.0.1:9099/ >/dev/null; then
+            if timeout 2 bash -c ':</dev/tcp/127.0.0.1/8080' 2>/dev/null &&
+               timeout 2 bash -c ':</dev/tcp/127.0.0.1/9099' 2>/dev/null; then
               ready=true
               break
             fi
