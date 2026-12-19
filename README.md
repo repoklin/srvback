@@ -86,3 +86,12 @@ CI starts both emulators, waits for readiness, exports the same variables, and t
 ## Security notes
 
 The backend is intentionally unable to decrypt vault data. Never log ID tokens, App Check tokens, encrypted payloads, passwords, seed phrases, or personal secret fields. Protected endpoints verify both Firebase ID tokens and Firebase App Check tokens. Local emulator bypass is explicit and test-only. App Check must remain enabled in production, with provider setup completed for each shipped client. Desktop production attestation is not implemented yet, so Desktop is not a production-supported target while App Check is enforced.
+
+
+## Production security deployment
+
+Before production deployment, follow [docs/FIRESTORE_SECURITY_DEPLOYMENT.md](docs/FIRESTORE_SECURITY_DEPLOYMENT.md)
+for workload identity, least-privilege IAM, deny-by-default Firestore Rules,
+Firebase Authentication/App Check, device-key metadata, TTL cleanup and
+gateway rate limiting. Firestore Rules do not constrain the Admin SDK; all
+ownership checks remain mandatory in the backend.
