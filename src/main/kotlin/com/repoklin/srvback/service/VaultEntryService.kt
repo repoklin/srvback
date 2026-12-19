@@ -87,9 +87,10 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
         )
     }
 
-    fun delete(id: String, uid: String) {
+    fun delete(id: String, uid: String, keyFingerprint: String) {
         if (!ENTRY_ID.matches(id)) throw IllegalArgumentException("Invalid vault entry ID")
-        if (!repository.delete(uid, id)) throw NoSuchElementException("Vault entry not found")
+        if (!KEY_FINGERPRINT.matches(keyFingerprint)) throw IllegalArgumentException("Invalid vault key fingerprint")
+        if (!repository.delete(uid, id, keyFingerprint)) throw NoSuchElementException("Vault entry not found")
     }
 
     private fun validate(
