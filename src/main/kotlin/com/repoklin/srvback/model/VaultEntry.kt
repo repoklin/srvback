@@ -4,13 +4,20 @@ import java.time.Instant
 
 enum class VaultKind { CREDENTIAL, CRYPTO, PAYMENT, IDENTITY, NOTE }
 
+/**
+ * Opaque, client-encrypted vault record.
+ *
+ * The backend never receives or persists decrypted vault fields.
+ */
 data class VaultEntry(
     val id: String,
     val uid: String,
     val kind: VaultKind,
     val title: String,
-    val encryptedPayload: String,
-    val iv: String,
+    val algorithm: String,
+    val schemaVersion: Int,
+    val nonce: String,
+    val ciphertext: String,
     val favorite: Boolean,
     val createdAt: Instant,
     val updatedAt: Instant
