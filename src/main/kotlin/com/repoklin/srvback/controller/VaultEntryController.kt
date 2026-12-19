@@ -4,21 +4,36 @@ import com.repoklin.srvback.model.VaultKind
 import com.repoklin.srvback.service.AuthenticatedUser
 import com.repoklin.srvback.service.VaultEntryService
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 
 data class VaultEntryRequest(
+    @field:Pattern(regexp = "[a-f0-9]{32}") val id: String,
     val kind: VaultKind,
     @field:NotBlank val title: String,
-    @field:NotBlank val encryptedPayload: String,
-    @field:NotBlank val iv: String,
+    @field:Pattern(regexp = "AES-256-GCM") val algorithm: String,
+    @field:Min(1) @field:Max(1) val schemaVersion: Int,
+    @field:NotBlank val nonce: String,
+    @field:NotBlank val ciphertext: String,
     val favorite: Boolean = false
 )
+
 data class VaultEntryResponse(
-    val id: String, val kind: VaultKind, val title: String, val encryptedPayload: String,
-    val iv: String, val favorite: Boolean, val createdAt: String, val updatedAt: String
+    val id: String,
+    val kind: VaultKind,
+    val title: String,
+    val algorithm: String,
+    val schemaVersion: Int,
+    val nonce: String,
+    val ciphertext: String,
+    val favorite: Boolean,
+    val createdAt: String,
+    val updatedAt: String
 )
 
 @RestController
@@ -30,11 +45,29 @@ class VaultEntryController(private val service: VaultEntryService) {
 
     @PostMapping
     fun create(@AuthenticationPrincipal user: AuthenticatedUser, @Valid @RequestBody request: VaultEntryRequest) =
-        ResponseEntity.ok(toResponse(service.create(user.uid, request.kind, request.title, request.encryptedPayload, request.iv, request.favorite)))
+        ResponseEntity.ok(
+            toResponse(
+                service.create(
+                    user.uid, request.id, request.kind, request.title, request.algorithm,
+                    request.schemaVersion, request.nonce, request.ciphertext, request.favorite
+                )
+            )
+        )
 
     @PutMapping("/{id}")
-    fun update(@PathVariable id: String, @AuthenticationPrincipal user: AuthenticatedUser, @Valid @RequestBody request: VaultEntryRequest) =
-        ResponseEntity.ok(toResponse(service.update(id, user.uid, request.kind, request.title, request.encryptedPayload, request.iv, request.favorite)))
+    fun update(
+        @PathVariable id: String,
+        @AuthenticationPrincipal user: AuthenticatedUser,
+        @Valid @RequestBody request: VaultEntryRequest
+    ) =
+        ResponseEntity.ok(
+            toResponse(
+                service.update(
+                    id, user.uid, request.id, request.kind, request.title, request.algorithm,
+                    request.schemaVersion, request.nonce, request.ciphertext, request.favorite
+                )
+            )
+        )
 
     @DeleteMapping("/{id}")
     fun delete(@PathVariable id: String, @AuthenticationPrincipal user: AuthenticatedUser): ResponseEntity<Map<String, Boolean>> {
@@ -43,6 +76,7 @@ class VaultEntryController(private val service: VaultEntryService) {
     }
 
     private fun toResponse(e: com.repoklin.srvback.model.VaultEntry) = VaultEntryResponse(
-        e.id, e.kind, e.title, e.encryptedPayload, e.iv, e.favorite, e.createdAt.toString(), e.updatedAt.toString()
+        e.id, e.kind, e.title, e.algorithm, e.schemaVersion, e.nonce, e.ciphertext,
+        e.favorite, e.createdAt.toString(), e.updatedAt.toString()
     )
 }
