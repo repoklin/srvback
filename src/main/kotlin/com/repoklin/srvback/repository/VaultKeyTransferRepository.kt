@@ -42,6 +42,7 @@ class VaultKeyTransferRepository(private val firestore: Firestore) {
             }
 
             val expiresAt = when (val rawExpiry = data["expiresAt"]) {
+                is com.google.cloud.Timestamp -> rawExpiry.toDate().toInstant()
                 is java.util.Date -> rawExpiry.toInstant()
                 is String -> runCatching { Instant.parse(rawExpiry) }.getOrNull()
                 else -> null
