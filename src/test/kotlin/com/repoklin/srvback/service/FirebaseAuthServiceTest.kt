@@ -66,4 +66,42 @@ class FirebaseAuthServiceTest {
         )
         assertThrows(InvalidCredentialsException::class.java) { service.verifyIdToken("password-token") }
     }
+
+    @Test
+    fun checksRevocationForEveryAcceptedToken() {
+        val decoded = mock(FirebaseToken::class.java)
+        `when`(firebaseAuth.verifyIdToken("valid-token", true)).thenReturn(decoded)
+        `when`(decoded.uid).thenReturn("firebase-uid-123")
+        `when`(decoded.claims).thenReturn(
+            mapOf(
+                "firebase" to mapOf("sign_in_provider" to "google.com"),
+                "email_verified" to true
+            )
+        )
+
+        service.verifyIdToken("valid-token")
+        org.mockito.Mockito.verify(firebaseAuth).verifyIdToken("valid-token", true)
+    }
+
+    @Test
+    fun rejectsExpiredRevokedAndWrongProjectTokensReportedByFirebase() {
+        listOf("expired-token", "revoked-token", "wrong-project-token").forEach { token ->
+            `when`(firebaseAuth.verifyIdToken(token, true))
+                .thenThrow(IllegalArgumentException("Firebase rejected token"))
+            assertThrows(InvalidCredentialsException::class.java) {
+                service.verifyIdToken(token, checkRevoked = true)
+            }
+        }
+    }
+
+    @Test
+    fun rejectsMissingGoogleProviderClaim() {
+        val decoded = mock(FirebaseToken::class.java)
+        `when`(firebaseAuth.verifyIdToken("missing-provider", true)).thenReturn(decoded)
+        `when`(decoded.uid).thenReturn("firebase-uid-123")
+        `when`(decoded.claims).thenReturn(mapOf("email_verified" to true))
+        assertThrows(InvalidCredentialsException::class.java) {
+            service.verifyIdToken("missing-provider")
+        }
+    }
 }
