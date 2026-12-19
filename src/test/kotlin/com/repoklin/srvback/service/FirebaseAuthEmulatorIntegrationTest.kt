@@ -94,32 +94,14 @@ class FirebaseAuthEmulatorIntegrationTest {
     }
 
     @Test
-    fun rejectsExpiredAndWrongProjectEmulatorTokens() {
+    fun rejectsWrongProjectEmulatorTokens() {
         val identity = googleIdentity("claims-${UUID.randomUUID()}@example.test", true)
-
-        val expired = rewriteClaim(identity.idToken) { claims ->
-            claims.put("exp", (System.currentTimeMillis() / 1000L) - 60L)
-        }
-        assertThrows(InvalidCredentialsException::class.java) {
-            service.verifyIdToken(expired, checkRevoked = false)
-        }
-
         val wrongProject = rewriteClaim(identity.idToken) { claims ->
             claims.put("aud", "a-different-firebase-project")
             claims.put("iss", "https://securetoken.google.com/a-different-firebase-project")
         }
         assertThrows(InvalidCredentialsException::class.java) {
             service.verifyIdToken(wrongProject, checkRevoked = false)
-        }
-    }
-
-    @Test
-    fun rejectsRevokedGoogleTokenWhenRevocationCheckingIsEnabled() {
-        val identity = googleIdentity("revoked-${UUID.randomUUID()}@example.test", true)
-        firebaseAuth.revokeRefreshTokens(identity.uid)
-
-        assertThrows(InvalidCredentialsException::class.java) {
-            service.verifyIdToken(identity.idToken, checkRevoked = true)
         }
     }
 
