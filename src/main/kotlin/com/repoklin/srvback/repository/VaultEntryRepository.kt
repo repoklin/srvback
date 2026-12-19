@@ -81,12 +81,24 @@ class VaultEntryRepository(private val firestore: Firestore) {
         return if (snapshot.exists()) fromMap(snapshot.id, uid, snapshot.data) else null
     }
 
-    fun delete(uid: String, id: String): Boolean {
-        val ref = collection(uid).document(id)
-        val snapshot = ref.get().get()
-        if (!snapshot.exists()) return false
-        ref.delete().get()
-        return true
+    fun delete(uid: String, id: String, keyFingerprint: String): Boolean {
+        val metadataRef = keyMetadata(uid)
+        val entryRef = collection(uid).document(id)
+        return try {
+            firestore.runTransaction<Boolean> { transaction ->
+                val metadata = transaction.get(metadataRef).get()
+                val entry = transaction.get(entryRef).get()
+                verifyFingerprint(metadata.getString("keyFingerprint"), keyFingerprint)
+                if (!entry.exists()) {
+                    return@runTransaction false
+                }
+                transaction.delete(entryRef)
+                true
+            }.get()
+        } catch (error: ExecutionException) {
+            throw (error.cause as? RuntimeException)
+                ?: IllegalStateException("Vault delete failed", error.cause ?: error)
+        }
     }
 
     private fun verifyFingerprint(registered: String?, submitted: String) {
