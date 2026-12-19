@@ -1,7 +1,7 @@
 package com.repoklin.srvback.controller
 
-import com.repoklin.srvback.model.User
 import com.repoklin.srvback.model.VaultKind
+import com.repoklin.srvback.service.AuthenticatedUser
 import com.repoklin.srvback.service.VaultEntryService
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
@@ -16,94 +16,33 @@ data class VaultEntryRequest(
     @field:NotBlank val iv: String,
     val favorite: Boolean = false
 )
-
 data class VaultEntryResponse(
-    val id: String,
-    val kind: VaultKind,
-    val title: String,
-    val encryptedPayload: String,
-    val iv: String,
-    val favorite: Boolean
+    val id: String, val kind: VaultKind, val title: String, val encryptedPayload: String,
+    val iv: String, val favorite: Boolean, val createdAt: String, val updatedAt: String
 )
 
 @RestController
 @RequestMapping("/api/vault")
-class VaultEntryController(
-    private val vaultEntryService: VaultEntryService
-) {
+class VaultEntryController(private val service: VaultEntryService) {
     @GetMapping
-    fun list(@AuthenticationPrincipal user: User): ResponseEntity<List<VaultEntryResponse>> {
-        val entries = vaultEntryService.listByUser(user).map {
-            VaultEntryResponse(
-                id = it.id!!,
-                kind = it.kind,
-                title = it.title,
-                encryptedPayload = it.encryptedPayload,
-                iv = it.iv,
-                favorite = it.favorite
-            )
-        }
-        return ResponseEntity.ok(entries)
-    }
+    fun list(@AuthenticationPrincipal user: AuthenticatedUser) =
+        ResponseEntity.ok(service.listByUid(user.uid).map(::toResponse))
 
     @PostMapping
-    fun create(
-        @AuthenticationPrincipal user: User,
-        @Valid @RequestBody request: VaultEntryRequest
-    ): ResponseEntity<VaultEntryResponse> {
-        val created = vaultEntryService.create(
-            user = user,
-            kind = request.kind,
-            title = request.title,
-            encryptedPayload = request.encryptedPayload,
-            iv = request.iv,
-            favorite = request.favorite
-        )
-        return ResponseEntity.ok(
-            VaultEntryResponse(
-                id = created.id!!,
-                kind = created.kind,
-                title = created.title,
-                encryptedPayload = created.encryptedPayload,
-                iv = created.iv,
-                favorite = created.favorite
-            )
-        )
-    }
+    fun create(@AuthenticationPrincipal user: AuthenticatedUser, @Valid @RequestBody request: VaultEntryRequest) =
+        ResponseEntity.ok(toResponse(service.create(user.uid, request.kind, request.title, request.encryptedPayload, request.iv, request.favorite)))
 
     @PutMapping("/{id}")
-    fun update(
-        @PathVariable id: String,
-        @AuthenticationPrincipal user: User,
-        @Valid @RequestBody request: VaultEntryRequest
-    ): ResponseEntity<VaultEntryResponse> {
-        val updated = vaultEntryService.update(
-            id = id,
-            user = user,
-            kind = request.kind,
-            title = request.title,
-            encryptedPayload = request.encryptedPayload,
-            iv = request.iv,
-            favorite = request.favorite
-        )
-        return ResponseEntity.ok(
-            VaultEntryResponse(
-                id = updated.id!!,
-                kind = updated.kind,
-                title = updated.title,
-                encryptedPayload = updated.encryptedPayload,
-                iv = updated.iv,
-                favorite = updated.favorite
-            )
-        )
-    }
+    fun update(@PathVariable id: String, @AuthenticationPrincipal user: AuthenticatedUser, @Valid @RequestBody request: VaultEntryRequest) =
+        ResponseEntity.ok(toResponse(service.update(id, user.uid, request.kind, request.title, request.encryptedPayload, request.iv, request.favorite)))
 
     @DeleteMapping("/{id}")
-    fun delete(
-        @PathVariable id: String,
-        @AuthenticationPrincipal user: User
-    ): ResponseEntity<Map<String, Boolean>> {
-        vaultEntryService.delete(id, user)
+    fun delete(@PathVariable id: String, @AuthenticationPrincipal user: AuthenticatedUser): ResponseEntity<Map<String, Boolean>> {
+        service.delete(id, user.uid)
         return ResponseEntity.ok(mapOf("deleted" to true))
     }
+
+    private fun toResponse(e: com.repoklin.srvback.model.VaultEntry) = VaultEntryResponse(
+        e.id, e.kind, e.title, e.encryptedPayload, e.iv, e.favorite, e.createdAt.toString(), e.updatedAt.toString()
+    )
 }
