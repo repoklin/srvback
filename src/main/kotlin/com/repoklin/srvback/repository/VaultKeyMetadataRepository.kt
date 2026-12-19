@@ -5,6 +5,7 @@ import com.repoklin.srvback.exception.VaultKeyConflictException
 import com.repoklin.srvback.model.VaultKeyMetadata
 import org.springframework.stereotype.Repository
 import java.time.Instant
+import java.util.concurrent.ExecutionException
 
 @Repository
 class VaultKeyMetadataRepository(private val firestore: Firestore) {
@@ -12,7 +13,8 @@ class VaultKeyMetadataRepository(private val firestore: Firestore) {
         val metadataRef = firestore.collection("users").document(uid)
             .collection("vaultMetadata").document("current")
 
-        return firestore.runTransaction<VaultKeyMetadata> { transaction ->
+        return try {
+            firestore.runTransaction<VaultKeyMetadata> { transaction ->
             val current = transaction.get(metadataRef).get()
 
             if (current.exists()) {
@@ -46,6 +48,9 @@ class VaultKeyMetadataRepository(private val firestore: Firestore) {
                 schemaVersion = schemaVersion,
                 createdAt = createdAt
             )
-        }.get()
+            }.get()
+        } catch (error: ExecutionException) {
+            throw (error.cause as? RuntimeException) ?: IllegalStateException("Vault key registration failed", error.cause ?: error)
+        }
     }
 }
