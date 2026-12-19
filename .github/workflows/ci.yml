@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up JDK 25 for Firestore Emulator
+      - name: Set up JDK 25 for Firebase Emulators
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,7 +43,7 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
 
-      - name: Run tests with Firestore Emulator
+      - name: Run tests with Firestore and Authentication Emulators
         env:
           CI: "true"
         shell: bash
@@ -53,10 +53,10 @@ jobs:
           : "${JAVA_HOME_21_X64:?JDK 21 was not configured}"
           : "${JAVA_HOME_25_X64:?JDK 25 was not configured}"
 
-          emulator_log="$RUNNER_TEMP/firestore-emulator.log"
+          emulator_log="$RUNNER_TEMP/firebase-emulators.log"
           JAVA_HOME="$JAVA_HOME_25_X64" \
             PATH="$JAVA_HOME_25_X64/bin:$PATH" \
-            firebase emulators:start --only firestore --project kripta-test >"$emulator_log" 2>&1 &
+            firebase emulators:start --only firestore,auth --project kripta-test >"$emulator_log" 2>&1 &
           emulator_pid=$!
 
           cleanup() {
@@ -67,7 +67,8 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 90); do
-            if curl --silent --fail http://127.0.0.1:8080/ >/dev/null; then
+            if curl --silent --fail http://127.0.0.1:8080/ >/dev/null &&
+               curl --silent --fail http://127.0.0.1:9099/ >/dev/null; then
               ready=true
               break
             fi
@@ -80,11 +81,12 @@ jobs:
 
           if [ "$ready" != "true" ]; then
             cat "$emulator_log"
-            echo "Firestore Emulator did not become ready."
+            echo "Firebase Emulators did not become ready."
             exit 1
           fi
 
           export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+          export FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           ./gradlew test bootJar --no-daemon
