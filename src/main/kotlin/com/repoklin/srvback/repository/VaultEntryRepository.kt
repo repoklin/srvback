@@ -1,6 +1,7 @@
 package com.repoklin.srvback.repository
 
 import com.google.cloud.firestore.Firestore
+import com.repoklin.srvback.exception.VaultKeyConflictException
 import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
 import org.springframework.stereotype.Repository
@@ -11,23 +12,58 @@ class VaultEntryRepository(private val firestore: Firestore) {
     private fun collection(uid: String) =
         firestore.collection("users").document(uid).collection("vaultEntries")
 
+    private fun keyMetadata(uid: String) =
+        firestore.collection("users").document(uid)
+            .collection("vaultMetadata").document("current")
+
     fun findAllByUid(uid: String): List<VaultEntry> =
         collection(uid).get().get().documents.mapNotNull { doc -> fromMap(doc.id, uid, doc.data) }
             .sortedWith(compareByDescending<VaultEntry> { it.favorite }.thenByDescending { it.updatedAt })
 
-    /** Creates a new document using the client-generated ID bound into AES-GCM AAD. */
+    /**
+     * Compares the key fingerprint and creates the first entry inside one Firestore
+     * transaction. This closes the race where two empty-vault devices initialize
+     * different keys between a separate check and write.
+     */
     fun create(entry: VaultEntry): VaultEntry {
         val now = Instant.now()
         val created = entry.copy(createdAt = now, updatedAt = now)
-        collection(entry.uid).document(entry.id).create(toMap(created)).get()
-        return created
+        val metadataRef = keyMetadata(entry.uid)
+        val entryRef = collection(entry.uid).document(entry.id)
+
+        return firestore.runTransaction<VaultEntry> { transaction ->
+            val metadata = transaction.get(metadataRef).get()
+            val existing = transaction.get(entryRef).get()
+
+            verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
+            if (existing.exists()) {
+                throw IllegalArgumentException("A vault entry with this ID already exists")
+            }
+
+            transaction.set(entryRef, toMap(created))
+            created
+        }.get()
     }
 
-    /** Replaces the encrypted envelope while preserving the original creation timestamp. */
+    /**
+     * Verifies key ownership and record existence in the same transaction as the update.
+     * A stale device key can never write a ciphertext under a different registered key.
+     */
     fun save(entry: VaultEntry): VaultEntry {
         val saved = entry.copy(updatedAt = Instant.now())
-        collection(entry.uid).document(entry.id).set(toMap(saved)).get()
-        return saved
+        val metadataRef = keyMetadata(entry.uid)
+        val entryRef = collection(entry.uid).document(entry.id)
+
+        return firestore.runTransaction<VaultEntry> { transaction ->
+            val metadata = transaction.get(metadataRef).get()
+            val existing = transaction.get(entryRef).get()
+
+            verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
+            if (!existing.exists()) throw NoSuchElementException("Vault entry not found")
+
+            transaction.set(entryRef, toMap(saved))
+            saved
+        }.get()
     }
 
     fun findById(uid: String, id: String): VaultEntry? {
@@ -43,7 +79,16 @@ class VaultEntryRepository(private val firestore: Firestore) {
         return true
     }
 
+    private fun verifyFingerprint(registered: String?, submitted: String) {
+        if (registered.isNullOrBlank() || registered != submitted) {
+            throw VaultKeyConflictException(
+                "This device is not using the currently registered vault key. Pair a trusted device and try again."
+            )
+        }
+    }
+
     private fun toMap(entry: VaultEntry) = mapOf(
+        "keyFingerprint" to entry.keyFingerprint,
         "kind" to entry.kind.name,
         "title" to entry.title,
         "algorithm" to entry.algorithm,
@@ -61,6 +106,7 @@ class VaultEntryRepository(private val firestore: Firestore) {
             VaultEntry(
                 id = id,
                 uid = uid,
+                keyFingerprint = data["keyFingerprint"] as String,
                 kind = VaultKind.valueOf(data["kind"] as String),
                 title = data["title"] as String,
                 algorithm = data["algorithm"] as String,
