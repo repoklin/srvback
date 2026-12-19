@@ -84,6 +84,11 @@ class FirebaseAuthServiceTest {
     }
 
     @Test
+    /**
+     * The Auth Emulator issues unsigned local test tokens and does not enforce production
+     * expiry/revocation policy. This unit test verifies the Admin SDK verification boundary:
+     * any Firebase rejection for expired, revoked or wrong-project tokens maps to 401.
+     */
     fun rejectsExpiredRevokedAndWrongProjectTokensReportedByFirebase() {
         listOf("expired-token", "revoked-token", "wrong-project-token").forEach { token ->
             `when`(firebaseAuth.verifyIdToken(token, true))
