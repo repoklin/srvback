@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*
 
 data class VaultEntryRequest(
     @field:Pattern(regexp = "[a-f0-9]{32}") val id: String,
+    @field:Pattern(regexp = "[a-f0-9]{64}") val keyFingerprint: String,
     val kind: VaultKind,
     @field:NotBlank val title: String,
     @field:Pattern(regexp = "AES-256-GCM") val algorithm: String,
@@ -25,6 +26,7 @@ data class VaultEntryRequest(
 
 data class VaultEntryResponse(
     val id: String,
+    val keyFingerprint: String,
     val kind: VaultKind,
     val title: String,
     val algorithm: String,
@@ -48,8 +50,16 @@ class VaultEntryController(private val service: VaultEntryService) {
         ResponseEntity.ok(
             toResponse(
                 service.create(
-                    user.uid, request.id, request.kind, request.title, request.algorithm,
-                    request.schemaVersion, request.nonce, request.ciphertext, request.favorite
+                    uid = user.uid,
+                    id = request.id,
+                    keyFingerprint = request.keyFingerprint,
+                    kind = request.kind,
+                    title = request.title,
+                    algorithm = request.algorithm,
+                    schemaVersion = request.schemaVersion,
+                    nonce = request.nonce,
+                    ciphertext = request.ciphertext,
+                    favorite = request.favorite
                 )
             )
         )
@@ -63,8 +73,17 @@ class VaultEntryController(private val service: VaultEntryService) {
         ResponseEntity.ok(
             toResponse(
                 service.update(
-                    id, user.uid, request.id, request.kind, request.title, request.algorithm,
-                    request.schemaVersion, request.nonce, request.ciphertext, request.favorite
+                    id = id,
+                    uid = user.uid,
+                    requestId = request.id,
+                    keyFingerprint = request.keyFingerprint,
+                    kind = request.kind,
+                    title = request.title,
+                    algorithm = request.algorithm,
+                    schemaVersion = request.schemaVersion,
+                    nonce = request.nonce,
+                    ciphertext = request.ciphertext,
+                    favorite = request.favorite
                 )
             )
         )
@@ -76,7 +95,16 @@ class VaultEntryController(private val service: VaultEntryService) {
     }
 
     private fun toResponse(e: com.repoklin.srvback.model.VaultEntry) = VaultEntryResponse(
-        e.id, e.kind, e.title, e.algorithm, e.schemaVersion, e.nonce, e.ciphertext,
-        e.favorite, e.createdAt.toString(), e.updatedAt.toString()
+        id = e.id,
+        keyFingerprint = e.keyFingerprint,
+        kind = e.kind,
+        title = e.title,
+        algorithm = e.algorithm,
+        schemaVersion = e.schemaVersion,
+        nonce = e.nonce,
+        ciphertext = e.ciphertext,
+        favorite = e.favorite,
+        createdAt = e.createdAt.toString(),
+        updatedAt = e.updatedAt.toString()
     )
 }
