@@ -18,12 +18,11 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 @EnableWebSecurity
 class SecurityConfig(
     private val firebaseAuthenticationFilter: FirebaseAuthenticationFilter,
-    @Value("${app.cors.allowed-origins}") private val allowedOrigins: String
+    @Value("\${app.cors.allowed-origins}") private val allowedOrigins: String
 ) {
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
-        http
-            .cors { it.configurationSource(corsConfigurationSource()) }
+        http.cors { it.configurationSource(corsConfigurationSource()) }
             .csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { auth ->
@@ -41,7 +40,6 @@ class SecurityConfig(
         config.allowedOrigins = allowedOrigins.split(',').map(String::trim).filter(String::isNotBlank)
         config.allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
         config.allowedHeaders = listOf("Authorization", "Content-Type", "X-Firebase-AppCheck")
-        config.exposedHeaders = listOf("Location")
         config.allowCredentials = false
         val source = UrlBasedCorsConfigurationSource()
         source.registerCorsConfiguration("/**", config)
