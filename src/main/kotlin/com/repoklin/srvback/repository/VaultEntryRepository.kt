@@ -34,16 +34,16 @@ class VaultEntryRepository(private val firestore: Firestore) {
 
         return try {
             firestore.runTransaction<VaultEntry> { transaction ->
-            val metadata = transaction.get(metadataRef).get()
-            val existing = transaction.get(entryRef).get()
+                val metadata = transaction.get(metadataRef).get()
+                val existing = transaction.get(entryRef).get()
 
-            verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
-            if (existing.exists()) {
-                throw IllegalArgumentException("A vault entry with this ID already exists")
-            }
+                verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
+                if (existing.exists()) {
+                    throw IllegalArgumentException("A vault entry with this ID already exists")
+                }
 
-            transaction.set(entryRef, toMap(created))
-            created
+                transaction.set(entryRef, toMap(created))
+                created
             }.get()
         } catch (error: ExecutionException) {
             throw (error.cause as? RuntimeException) ?: IllegalStateException("Vault write failed", error.cause ?: error)
@@ -59,16 +59,21 @@ class VaultEntryRepository(private val firestore: Firestore) {
         val metadataRef = keyMetadata(entry.uid)
         val entryRef = collection(entry.uid).document(entry.id)
 
-        return firestore.runTransaction<VaultEntry> { transaction ->
-            val metadata = transaction.get(metadataRef).get()
-            val existing = transaction.get(entryRef).get()
+        return try {
+            firestore.runTransaction<VaultEntry> { transaction ->
+                val metadata = transaction.get(metadataRef).get()
+                val existing = transaction.get(entryRef).get()
 
-            verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
-            if (!existing.exists()) throw NoSuchElementException("Vault entry not found")
+                verifyFingerprint(metadata.getString("keyFingerprint"), entry.keyFingerprint)
+                if (!existing.exists()) throw NoSuchElementException("Vault entry not found")
 
-            transaction.set(entryRef, toMap(saved))
-            saved
-        }.get()
+                transaction.set(entryRef, toMap(saved))
+                saved
+            }.get()
+        } catch (error: ExecutionException) {
+            throw (error.cause as? RuntimeException)
+                ?: IllegalStateException("Vault update failed", error.cause ?: error)
+        }
     }
 
     fun findById(uid: String, id: String): VaultEntry? {
