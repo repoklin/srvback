@@ -6,6 +6,7 @@ import com.google.cloud.firestore.Firestore
 import com.google.cloud.firestore.FirestoreOptions
 import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
+import com.repoklin.srvback.service.VaultKeyTransferService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -67,6 +68,48 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
 
             assertEquals(true, repository.delete(ownerUid, created.id))
             assertNull(repository.findById(ownerUid, created.id))
+        } finally {
+            firestore.close()
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
+    fun keyTransferIsUidScopedExpiresAndCanBeClaimedOnlyOnce() {
+        val emulatorHost = System.getenv("FIRESTORE_EMULATOR_HOST")
+        val firestore = FirestoreOptions.newBuilder()
+            .setProjectId("kripta-test")
+            .setEmulatorHost(emulatorHost)
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
+            .build()
+            .service
+        val repository = VaultKeyTransferRepository(firestore)
+        val service = VaultKeyTransferService(repository)
+        val ownerUid = "transfer-owner-${UUID.randomUUID()}"
+        val otherUid = "transfer-other-${UUID.randomUUID()}"
+        val transferId = UUID.randomUUID().toString().replace("-", "")
+        val nonce = Base64.getEncoder().encodeToString(ByteArray(12))
+        val ciphertext = Base64.getEncoder().encodeToString(ByteArray(48))
+        try {
+            val created = service.create(
+                uid = ownerUid,
+                id = transferId,
+                algorithm = VaultKeyTransferService.ALGORITHM,
+                schemaVersion = VaultKeyTransferService.SCHEMA_VERSION,
+                nonce = nonce,
+                ciphertext = ciphertext
+            )
+            assertEquals(transferId, created.id)
+            assertTrue(created.expiresAt.isAfter(Instant.now()))
+            assertNull(repository.consume(otherUid, transferId))
+
+            val claimed = service.claim(ownerUid, transferId)
+            assertEquals(transferId, claimed.id)
+            assertEquals(ciphertext, claimed.ciphertext)
+            assertNull(repository.consume(ownerUid, transferId))
+            assertThrows(NoSuchElementException::class.java) {
+                service.claim(ownerUid, transferId)
+            }
         } finally {
             firestore.close()
         }
