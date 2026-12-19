@@ -16,6 +16,7 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
         private const val NONCE_BYTES = 12
         private const val MIN_GCM_CIPHERTEXT_BYTES = 16
         private val ENTRY_ID = Regex("[a-f0-9]{32}")
+        private val KEY_FINGERPRINT = Regex("[a-f0-9]{64}")
     }
 
     fun listByUid(uid: String): List<VaultEntry> {
@@ -26,6 +27,7 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
     fun create(
         uid: String,
         id: String,
+        keyFingerprint: String,
         kind: VaultKind,
         title: String,
         algorithm: String,
@@ -34,12 +36,13 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
         ciphertext: String,
         favorite: Boolean
     ): VaultEntry {
-        validate(uid, id, title, algorithm, schemaVersion, nonce, ciphertext)
+        validate(uid, id, keyFingerprint, title, algorithm, schemaVersion, nonce, ciphertext)
         val now = Instant.now()
         return repository.create(
             VaultEntry(
                 id = id,
                 uid = uid,
+                keyFingerprint = keyFingerprint,
                 kind = kind,
                 title = title.trim(),
                 algorithm = algorithm,
@@ -57,6 +60,7 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
         id: String,
         uid: String,
         requestId: String,
+        keyFingerprint: String,
         kind: VaultKind,
         title: String,
         algorithm: String,
@@ -66,10 +70,11 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
         favorite: Boolean
     ): VaultEntry {
         require(id == requestId) { "Vault entry ID in the URL and payload must match" }
-        validate(uid, id, title, algorithm, schemaVersion, nonce, ciphertext)
+        validate(uid, id, keyFingerprint, title, algorithm, schemaVersion, nonce, ciphertext)
         val existing = repository.findById(uid, id) ?: throw NoSuchElementException("Vault entry not found")
         return repository.save(
             existing.copy(
+                keyFingerprint = keyFingerprint,
                 kind = kind,
                 title = title.trim(),
                 algorithm = algorithm,
@@ -90,6 +95,7 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
     private fun validate(
         uid: String,
         id: String,
+        keyFingerprint: String,
         title: String,
         algorithm: String,
         schemaVersion: Int,
@@ -98,6 +104,7 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
     ) {
         require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
         require(ENTRY_ID.matches(id)) { "Invalid client-generated vault entry ID" }
+        require(KEY_FINGERPRINT.matches(keyFingerprint)) { "Invalid vault key fingerprint" }
         require(title.isNotBlank() && title.length <= 160) { "Invalid title" }
         require(algorithm == ENCRYPTION_ALGORITHM) { "Unsupported vault encryption algorithm" }
         require(schemaVersion == CURRENT_SCHEMA_VERSION) { "Unsupported vault schema version" }
