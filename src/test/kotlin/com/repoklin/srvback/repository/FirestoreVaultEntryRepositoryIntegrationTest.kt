@@ -7,6 +7,8 @@ import com.google.cloud.firestore.FirestoreOptions
 import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
 import com.repoklin.srvback.service.VaultKeyTransferService
+import com.repoklin.srvback.service.VaultKeyMetadataService
+import com.repoklin.srvback.exception.VaultKeyConflictException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -112,6 +114,45 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             assertThrows(NoSuchElementException::class.java) {
                 service.claim(ownerUid, transferId)
             }
+        } finally {
+            firestore.close()
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
+    fun vaultKeyFingerprintIsAtomicAndCannotChangeAfterFirstEntry() {
+        val firestore = FirestoreOptions.newBuilder()
+            .setProjectId("kripta-test")
+            .setEmulatorHost(System.getenv("FIRESTORE_EMULATOR_HOST"))
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
+            .build()
+            .service
+        val repository = VaultKeyMetadataRepository(firestore)
+        val service = VaultKeyMetadataService(repository)
+        val uid = "key-metadata-${UUID.randomUUID()}"
+        val firstFingerprint = "a".repeat(64)
+        val secondFingerprint = "b".repeat(64)
+        val thirdFingerprint = "c".repeat(64)
+        try {
+            val first = service.registerOrVerify(uid, firstFingerprint, 1)
+            assertEquals(firstFingerprint, first.keyFingerprint)
+            assertEquals(firstFingerprint, service.registerOrVerify(uid, firstFingerprint, 1).keyFingerprint)
+
+            // A crash before the first record is written can safely reinitialize the empty vault.
+            assertEquals(secondFingerprint, service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint)
+
+            firestore.collection("users").document(uid).collection("vaultEntries")
+                .document("record-created-after-key-init")
+                .set(mapOf("test" to true)).get()
+
+            assertThrows(VaultKeyConflictException::class.java) {
+                service.registerOrVerify(uid, thirdFingerprint, 1)
+            }
+            assertEquals(
+                secondFingerprint,
+                service.registerOrVerify(uid, secondFingerprint, 1).keyFingerprint
+            )
         } finally {
             firestore.close()
         }
