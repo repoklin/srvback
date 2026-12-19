@@ -19,20 +19,71 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up JDK 21
+
+      - name: Set up JDK 21 for Gradle and backend tests
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up JDK 25 for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
       - name: Set up Node.js for Firebase Emulator Suite
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
-      - name: Run tests and build with Firestore Emulator
+
+      - name: Run tests with Firestore Emulator
         env:
           CI: "true"
-        run: firebase emulators:exec --only firestore --project kripta-test "./gradlew test bootJar --no-daemon"
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          : "${JAVA_HOME_21_X64:?JDK 21 was not configured}"
+          : "${JAVA_HOME_25_X64:?JDK 25 was not configured}"
+
+          emulator_log="$RUNNER_TEMP/firestore-emulator.log"
+          JAVA_HOME="$JAVA_HOME_25_X64" \
+            PATH="$JAVA_HOME_25_X64/bin:$PATH" \
+            firebase emulators:start --only firestore --project kripta-test >"$emulator_log" 2>&1 &
+          emulator_pid=$!
+
+          cleanup() {
+            kill "$emulator_pid" 2>/dev/null || true
+            wait "$emulator_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for attempt in $(seq 1 90); do
+            if curl --silent --fail http://127.0.0.1:8080/ >/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              cat "$emulator_log"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != "true" ]; then
+            cat "$emulator_log"
+            echo "Firestore Emulator did not become ready."
+            exit 1
+          fi
+
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew test bootJar --no-daemon
