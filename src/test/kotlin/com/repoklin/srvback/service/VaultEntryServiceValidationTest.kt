@@ -82,7 +82,7 @@ class VaultEntryServiceValidationTest {
     @Test
     fun createTrimsTitleAndUsesServerGeneratedCanonicalTimestamps() {
         Mockito.`when`(repository.create(any(VaultEntry::class.java)))
-            .thenAnswer { invocation -> invocation.getArgument(0) }
+            .thenAnswer { invocation -> invocation.getArgument<VaultEntry>(0) }
 
         val created = create(title = "  Private note  ")
 
@@ -112,7 +112,7 @@ class VaultEntryServiceValidationTest {
         )
         Mockito.`when`(repository.findById(uid, id)).thenReturn(existing)
         Mockito.`when`(repository.save(any(VaultEntry::class.java)))
-            .thenAnswer { invocation -> invocation.getArgument(0) }
+            .thenAnswer { invocation -> invocation.getArgument<VaultEntry>(0) }
 
         Thread.sleep(5)
         val updated = service.update(
