@@ -157,11 +157,14 @@ class ApiRateLimitFilter(
         val remoteAddress = request.remoteAddr?.takeIf(::isIpAddress) ?: return "unknown"
         if (trustedProxyMatchers.none { it.matches(remoteAddress) }) return remoteAddress
 
-        val forwarded = request.getHeader("X-Forwarded-For")
-            ?.split(',')
-            ?.map(String::trim)
-            ?.takeIf { it.isNotEmpty() }
-            ?: return remoteAddress
+        val headerValues = request.getHeaders("X-Forwarded-For")
+        val forwarded = buildList {
+            while (headerValues.hasMoreElements()) {
+                headerValues.nextElement()
+                    .split(',')
+                    .mapTo(this, String::trim)
+            }
+        }.takeIf { it.isNotEmpty() } ?: return remoteAddress
 
         val chain = forwarded + remoteAddress
         for (hop in chain.asReversed()) {
