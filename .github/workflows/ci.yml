@@ -1,0 +1,92 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 for Gradle and backend tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up JDK 25 for Firebase Emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Node.js for Firebase Emulator Suite
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Run tests with Firestore and Authentication Emulators
+        env:
+          CI: "true"
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          : "${JAVA_HOME_21_X64:?JDK 21 was not configured}"
+          : "${JAVA_HOME_25_X64:?JDK 25 was not configured}"
+
+          emulator_log="$RUNNER_TEMP/firebase-emulators.log"
+          JAVA_HOME="$JAVA_HOME_25_X64" \
+            PATH="$JAVA_HOME_25_X64/bin:$PATH" \
+            firebase emulators:start --only firestore,auth --project kripta-test >"$emulator_log" 2>&1 &
+          emulator_pid=$!
+
+          cleanup() {
+            kill "$emulator_pid" 2>/dev/null || true
+            wait "$emulator_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for attempt in $(seq 1 90); do
+            if timeout 2 bash -c ':</dev/tcp/127.0.0.1/8080' 2>/dev/null &&
+               timeout 2 bash -c ':</dev/tcp/127.0.0.1/9099' 2>/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              cat "$emulator_log"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != "true" ]; then
+            cat "$emulator_log"
+            echo "Firebase Emulators did not become ready."
+            exit 1
+          fi
+
+          export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+          export FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew test bootJar --no-daemon

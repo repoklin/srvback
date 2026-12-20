@@ -1,41 +1,97 @@
 # Kripta backend
 
-This submodule contains the Spring Boot API and PostgreSQL persistence layer.
-The root repository tracks it as the `srvback` Git submodule. Commit and merge
-backend changes in the backend repository, then update the root submodule
-pointer.
+This submodule contains the Spring Boot API. The root repository tracks it as the
+`srvback` Git submodule. Backend changes are developed and merged here before
+updating the root submodule pointer.
 
-## Google/Firebase authentication
+## Architecture
 
-The web client signs in with Google using Firebase Authentication and sends
-the Firebase ID token to:
+- Spring Boot/Kotlin is the API and business-rule boundary.
+- Firebase Authentication with Google is the only account identity provider.
+- The client sends its Firebase ID token as `Authorization: Bearer <token>`.
+- The API verifies ID tokens with Firebase Admin SDK and uses the verified Firebase UID.
+- Cloud Firestore stores vault documents under `users/{uid}/vaultEntries/{entryId}`.
+- AES-256-GCM client encryption protects vault entry fields. The backend stores only the versioned opaque envelope and generic metadata.
+- A random client-side key fingerprint is registered once per Firebase UID; vault writes atomically verify it inside Firestore transactions.
+- Trusted-device key transfer uses a five-minute, single-use AES-GCM envelope. The wrapping secret is shared out-of-band and never sent to the backend.
+- PostgreSQL, JPA, custom application JWTs, and email/password authentication are not part of this backend.
 
-```http
-POST /api/auth/firebase
-Content-Type: application/json
+## Firebase configuration
 
-{"idToken":"<firebase-id-token>"}
+Set the Firebase project and Firestore database identifiers:
+
+```sh
+export FIREBASE_PROJECT_ID="your-firebase-project-id"
+export FIREBASE_DATABASE_ID="(default)"
 ```
 
-The API validates the token with Firebase Identity Toolkit and requires a
-verified email and the `google.com` provider before issuing its own JWT.
-Email/password registration and login routes are not exposed.
+For local development, authenticate with Google Application Default Credentials:
 
-Configure `FIREBASE_WEB_API_KEY`, `JWT_SECRET`, `JWT_EXPIRATION_MS`, and the
-PostgreSQL connection variables. Use a generated, private JWT signing key in
-deployed environments. Do not place server secrets in the browser or commit
-them to Git.
+```sh
+gcloud auth application-default login
+gcloud config set project "$FIREBASE_PROJECT_ID"
+```
+
+For deployed environments, attach a dedicated service identity with only the Firestore permissions required by the API. Do not commit service-account JSON files or bake credentials into the container.
+
+Enable the Google provider in Firebase Authentication. The API rejects ID tokens that are invalid, expired/revoked, not from the configured Firebase project, not Google sign-ins, or do not have a verified email.
+
+Configure browser origins explicitly with `APP_CORS_ALLOWED_ORIGINS` (comma-separated). Do not use wildcard origins in production.
+
+## Firestore data model
+
+```
+users/{firebaseUid}/vaultEntries/{entryId}
+```
+
+The UID comes exclusively from the verified Firebase ID token, never from a request field. Every list, update, and delete is scoped to this UID. Firestore Admin SDK calls bypass Firestore Security Rules, so backend authorization and IAM are mandatory. If clients use only this API, Firestore Rules should deny direct client access.
+
+## API
+
+- `POST /api/auth/firebase` accepts an ID token for a sign-in verification/bootstrap response.
+- `GET /api/vault` lists the current user's records.
+- `POST /api/vault` creates a record.
+- `PUT /api/vault/{id}` updates a record.
+- `DELETE /api/vault/{id}` deletes a record.
+- `POST /api/vault/key/initialize` registers/verifies the immutable SHA-256 fingerprint of the client's random vault key.
+- `POST /api/vault/key-transfers` creates a five-minute encrypted device-key transfer.
+- `POST /api/vault/key-transfers/{id}/claim` atomically claims a transfer once.
+- `GET /actuator/health` reports service health.
+
+Protected endpoints require the Firebase ID token directly as a Bearer token. No secondary application JWT is issued.
 
 ## Run and test
 
-The root Compose stack runs this service on port 8080 and PostgreSQL in a
-separate container. From this directory, the backend can also be built and
-tested with:
-
 ```sh
-./gradlew bootJar
 ./gradlew test
+./gradlew bootJar
 ```
 
-The default test profile uses an in-memory H2 database. The health endpoint is
-`GET /actuator/health`.
+Use the Firestore and Authentication Emulators for integration tests and local data. The repository includes a Firebase Emulator configuration.
+
+```sh
+firebase emulators:start --only firestore,auth --project kripta-test
+```
+
+In another shell, set the emulator environment and run the suite:
+
+```sh
+export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+export FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
+./gradlew test bootJar --no-daemon
+```
+
+CI starts both emulators, waits for readiness, exports the same variables, and then runs Gradle. Integration tests cover Firestore CRUD, owner isolation, atomic key-fingerprint checks, one-time device transfers, and Firebase Auth token verification for Google/non-Google providers, verified email, expiry, revocation, and wrong-project claims. Emulator-issued tokens are accepted only while the emulator environment variable is set; never set it in production.
+
+## Security notes
+
+The backend is intentionally unable to decrypt vault data. Never log ID tokens, App Check tokens, encrypted payloads, passwords, seed phrases, or personal secret fields. Protected endpoints verify both Firebase ID tokens and Firebase App Check tokens. Local emulator bypass is explicit and test-only. App Check must remain enabled in production, with provider setup completed for each shipped client. Desktop production attestation is not implemented yet, so Desktop is not a production-supported target while App Check is enforced.
+
+
+## Production security deployment
+
+Before production deployment, follow [docs/FIRESTORE_SECURITY_DEPLOYMENT.md](docs/FIRESTORE_SECURITY_DEPLOYMENT.md)
+for workload identity, least-privilege IAM, deny-by-default Firestore Rules,
+Firebase Authentication/App Check, device-key metadata, TTL cleanup and
+gateway rate limiting. Firestore Rules do not constrain the Admin SDK; all
+ownership checks remain mandatory in the backend.

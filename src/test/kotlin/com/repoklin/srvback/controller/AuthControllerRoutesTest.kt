@@ -1,66 +1,26 @@
 package com.repoklin.srvback.controller
 
-import com.repoklin.srvback.security.JwtService
-import com.repoklin.srvback.service.UserService
+import com.google.firebase.auth.FirebaseAuth
+import com.repoklin.srvback.exception.InvalidCredentialsException
+import com.repoklin.srvback.service.FirebaseAuthService
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.test.context.ActiveProfiles
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.get
-import org.springframework.test.web.servlet.post
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verifyNoInteractions
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-class AuthControllerRoutesTest(
-    @Autowired val mockMvc: MockMvc,
-    @Autowired val userService: UserService,
-    @Autowired val jwtService: JwtService
-) {
+class FirebaseAuthServiceTests {
+    private val firebaseAuth = mock(FirebaseAuth::class.java)
+    private val service = FirebaseAuthService(firebaseAuth)
+
     @Test
-    fun `nao deve acessar rota protegida sem token`() {
-        mockMvc.get("/api/test/protected")
-            .andExpect {
-                status().isUnauthorized
-            }
+    fun rejectsEmptyTokenBeforeCallingFirebase() {
+        assertThrows(InvalidCredentialsException::class.java) { service.verifyIdToken("") }
+        verifyNoInteractions(firebaseAuth)
     }
 
     @Test
-    fun `nao deve acessar rota protegida com token invalido`() {
-        mockMvc.get("/api/test/protected") {
-            header("Authorization", "Bearer token-invalido")
-        }.andExpect {
-            status().isUnauthorized
-        }
-    }
-
-    @Test
-    fun `deve acessar rota protegida com token valido`() {
-        val user = userService.findOrCreateExternalUser("rota-google@teste.com")
-        val token = jwtService.generateToken(user.email, user.id!!)
-        mockMvc.get("/api/test/protected") {
-            header("Authorization", "Bearer $token")
-        }.andExpect {
-            status { isOk() }
-            jsonPath("$.email").value(user.email)
-        }
-    }
-
-    @Test
-    fun `nao deve expor rotas de cadastro ou senha`() {
-        val user = userService.findOrCreateExternalUser("rotas-google@teste.com")
-        val token = jwtService.generateToken(user.email, user.id!!)
-
-        listOf("/api/auth/register", "/api/auth/login").forEach { path ->
-            mockMvc.post(path) {
-                header("Authorization", "Bearer $token")
-            }.andExpect {
-                status().isNotFound
-            }
-        }
+    fun rejectsOversizedTokenBeforeCallingFirebase() {
+        assertThrows(InvalidCredentialsException::class.java) { service.verifyIdToken("x".repeat(16_385)) }
+        verifyNoInteractions(firebaseAuth)
     }
 }
