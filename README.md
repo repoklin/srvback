@@ -49,7 +49,8 @@ The UID comes exclusively from the verified Firebase ID token, never from a requ
 ## API
 
 - `POST /api/auth/firebase` accepts an ID token for a sign-in verification/bootstrap response.
-- `GET /api/vault` lists the current user's records.
+- `GET /api/vault` lists the current user's records (legacy, unbounded response retained for existing clients).
+- `GET /api/vault/page?limit=50&cursor=<nextCursor>` returns a bounded page (1–100 records) and an opaque continuation cursor. The authenticated Firebase UID scopes every page; cursors cannot change the owner.
 - `POST /api/vault` creates a record.
 - `PUT /api/vault/{id}` updates a record.
 - `DELETE /api/vault/{id}` deletes a record.

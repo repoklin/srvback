@@ -38,12 +38,32 @@ data class VaultEntryResponse(
     val updatedAt: String
 )
 
+data class VaultEntryPageResponse(
+    val entries: List<VaultEntryResponse>,
+    val nextCursor: String?
+)
+
 @RestController
 @RequestMapping("/api/vault")
 class VaultEntryController(private val service: VaultEntryService) {
     @GetMapping
     fun list(@AuthenticationPrincipal user: AuthenticatedUser) =
         ResponseEntity.ok(service.listByUid(user.uid).map(::toResponse))
+
+    @GetMapping("/page")
+    fun page(
+        @AuthenticationPrincipal user: AuthenticatedUser,
+        @RequestParam(defaultValue = "50") limit: Int,
+        @RequestParam(required = false) cursor: String?
+    ): ResponseEntity<VaultEntryPageResponse> {
+        val page = service.pageByUid(user.uid, limit, cursor)
+        return ResponseEntity.ok(
+            VaultEntryPageResponse(
+                entries = page.entries.map(::toResponse),
+                nextCursor = page.nextCursor
+            )
+        )
+    }
 
     @PostMapping
     fun create(@AuthenticationPrincipal user: AuthenticatedUser, @Valid @RequestBody request: VaultEntryRequest) =

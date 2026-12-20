@@ -3,6 +3,7 @@ package com.repoklin.srvback.service
 import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
 import com.repoklin.srvback.repository.VaultEntryRepository
+import com.repoklin.srvback.repository.VaultEntryPage
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.util.Base64
@@ -22,6 +23,12 @@ class VaultEntryService(private val repository: VaultEntryRepository) {
     fun listByUid(uid: String): List<VaultEntry> {
         require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
         return repository.findAllByUid(uid)
+    }
+
+    fun pageByUid(uid: String, limit: Int, cursor: String?): VaultEntryPage {
+        require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
+        require(limit in 1..100) { "Page size must be between 1 and 100" }
+        return repository.findPageByUid(uid, limit, cursor)
     }
 
     fun create(
