@@ -18,7 +18,8 @@ class ApiRateLimitFilterTest {
         authPerMinute = 1,
         transfersPerMinute = 1,
         vaultWritesPerMinute = 1,
-        vaultReadsPerMinute = 1
+        vaultReadsPerMinute = 1,
+        trustedProxyCidrs = ""
     )
 
     @AfterEach
