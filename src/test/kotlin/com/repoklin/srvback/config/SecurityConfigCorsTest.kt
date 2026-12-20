@@ -107,6 +107,32 @@ class SecurityConfigCorsTest {
     }
 
     @Test
+    fun normalizesCaseInsensitiveHttpSchemesForBrowserOriginMatching() {
+        val configuration = SecurityConfig(
+            firebaseAuthenticationFilter = mock(FirebaseAuthenticationFilter::class.java),
+            apiRateLimitFilter = mock(ApiRateLimitFilter::class.java),
+            allowedOrigins = "HTTPS://vault.example.com,HTTP://localhost:3000"
+        ).corsConfigurationSource().getCorsConfiguration(
+            MockHttpServletRequest("GET", "/api/vault")
+        )
+
+        assertEquals(
+            listOf("https://vault.example.com", "http://localhost:3000"),
+            configuration?.allowedOrigins
+        )
+    }
+
+    @Test
+    fun rejectsAnExplicitlyEmptyPortDelimiter() {
+        assertThrows(IllegalArgumentException::class.java) {
+            filter("https://vault.example.com:")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            filter("https://[::1]:")
+        }
+    }
+
+    @Test
     fun keepsValidExplicitOriginsAndDoesNotEnableCredentials() {
         val configuration = SecurityConfig(
             firebaseAuthenticationFilter = mock(FirebaseAuthenticationFilter::class.java),
