@@ -62,6 +62,8 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
 
             assertEquals(entryId, created.id)
             assertNotNull(created.id)
+            assertTrue(created.createdAt.isAfter(Instant.EPOCH))
+            assertEquals(created.createdAt, created.updatedAt)
             assertEquals(1, repository.findAllByUid(ownerUid).size)
             assertEquals(0, repository.findAllByUid(otherUid).size)
             assertNotNull(repository.findById(ownerUid, created.id))
@@ -71,15 +73,80 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             }
             assertNotNull(repository.findById(ownerUid, created.id))
 
+            Thread.sleep(5)
             val updated = repository.save(created.copy(favorite = true, title = "Updated encrypted note"))
-            assertEquals(true, updated.favorite)
-            assertEquals("Updated encrypted note", repository.findById(ownerUid, created.id)?.title)
+            assertEquals(created.createdAt, updated.createdAt)
+            assertTrue(updated.updatedAt.isAfter(created.updatedAt))
+            assertTrue(updated.favorite)
+            val persistedUpdate = repository.findById(ownerUid, created.id)
+            assertEquals(true, persistedUpdate?.favorite)
+            assertEquals("Updated encrypted note", persistedUpdate?.title)
+            assertEquals(created.createdAt, persistedUpdate?.createdAt)
+            assertTrue(persistedUpdate!!.updatedAt.isAfter(created.updatedAt))
             assertEquals(1, repository.findAllByUid(ownerUid).size)
 
             assertEquals(true, repository.delete(ownerUid, created.id, keyFingerprint))
             assertNull(repository.findById(ownerUid, created.id))
         } finally {
             firestore.close()
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
+    fun persistedEntriesRemainReadableAfterFirestoreClientReinitialization() {
+        val emulatorHost = System.getenv("FIRESTORE_EMULATOR_HOST")
+        fun newFirestore(): Firestore = FirestoreOptions.newBuilder()
+            .setProjectId("kripta-test")
+            .setEmulatorHost(emulatorHost)
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
+            .build()
+            .service
+
+        val firstClient = newFirestore()
+        var secondClient: Firestore? = null
+        val uid = "restart-owner-${UUID.randomUUID()}"
+        val fingerprint = "b".repeat(64)
+        val id = UUID.randomUUID().toString().replace("-", "")
+        val nonce = Base64.getEncoder().encodeToString(ByteArray(12))
+        val ciphertext = Base64.getEncoder().encodeToString(ByteArray(32))
+
+        try {
+            val firstRepository = VaultEntryRepository(firstClient)
+            VaultKeyMetadataService(VaultKeyMetadataRepository(firstClient))
+                .registerOrVerify(uid, fingerprint, 1)
+            val written = firstRepository.create(
+                VaultEntry(
+                    id = id,
+                    uid = uid,
+                    keyFingerprint = fingerprint,
+                    kind = VaultKind.NOTE,
+                    title = "Persisted across client restart",
+                    algorithm = "AES-256-GCM",
+                    schemaVersion = 1,
+                    nonce = nonce,
+                    ciphertext = ciphertext,
+                    favorite = true,
+                    createdAt = Instant.EPOCH,
+                    updatedAt = Instant.EPOCH
+                )
+            )
+            firstClient.close()
+
+            secondClient = newFirestore()
+            val restartedRepository = VaultEntryRepository(secondClient!!)
+            val restored = restartedRepository.findById(uid, id)
+
+            assertEquals(written.id, restored?.id)
+            assertEquals(uid, restored?.uid)
+            assertEquals(fingerprint, restored?.keyFingerprint)
+            assertEquals("Persisted across client restart", restored?.title)
+            assertTrue(restored?.favorite == true)
+            assertEquals(written.createdAt, restored?.createdAt)
+            assertEquals(written.updatedAt, restored?.updatedAt)
+        } finally {
+            runCatching { firstClient.close() }
+            secondClient?.close()
         }
     }
 
