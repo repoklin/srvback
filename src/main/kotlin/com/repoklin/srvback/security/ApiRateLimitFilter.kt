@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.web.util.matcher.IpAddressMatcher
+import java.net.InetAddress
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 import java.util.concurrent.ConcurrentHashMap
@@ -91,8 +93,14 @@ class ApiRateLimitFilter(
     @Value("${app.security.rate-limit.auth-per-minute:10}") private val authPerMinute: Int,
     @Value("${app.security.rate-limit.transfers-per-minute:10}") private val transfersPerMinute: Int,
     @Value("${app.security.rate-limit.vault-writes-per-minute:120}") private val vaultWritesPerMinute: Int,
-    @Value("${app.security.rate-limit.vault-reads-per-minute:240}") private val vaultReadsPerMinute: Int
+    @Value("${app.security.rate-limit.vault-reads-per-minute:240}") private val vaultReadsPerMinute: Int,
+    @Value("${app.security.trusted-proxy-cidrs:}") trustedProxyCidrs: String
 ) : OncePerRequestFilter() {
+
+    private val trustedProxyMatchers = trustedProxyCidrs.split(',')
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .map(::IpAddressMatcher)
 
     private data class Policy(val name: String, val limit: Int, val identity: IdentityKind)
     private enum class IdentityKind { REMOTE_IP, FIREBASE_UID }
@@ -113,7 +121,7 @@ class ApiRateLimitFilter(
         }
 
         val identity = when (policy.identity) {
-            IdentityKind.REMOTE_IP -> "ip:${request.remoteAddr ?: "unknown"}"
+            IdentityKind.REMOTE_IP -> "ip:${resolveClientIp(request)}"
             IdentityKind.FIREBASE_UID -> {
                 val user = SecurityContextHolder.getContext().authentication?.principal as? AuthenticatedUser
                 if (user != null) "uid:${user.uid}" else "ip:${request.remoteAddr ?: "unknown"}"
@@ -137,6 +145,34 @@ class ApiRateLimitFilter(
         }
 
         chain.doFilter(request, response)
+    }
+
+    /**
+     * Forwarded addresses are accepted only when the direct peer matches an explicitly
+     * trusted proxy CIDR. Walk the proxy chain from right to left so client-supplied
+     * values prepended to X-Forwarded-For cannot override the address added by the proxy.
+     */
+    private fun resolveClientIp(request: HttpServletRequest): String {
+        val remoteAddress = request.remoteAddr?.takeIf(::isIpAddress) ?: return "unknown"
+        if (trustedProxyMatchers.none { it.matches(remoteAddress) }) return remoteAddress
+
+        val forwarded = request.getHeader("X-Forwarded-For")
+            ?.split(',')
+            ?.map(String::trim)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return remoteAddress
+
+        val chain = forwarded + remoteAddress
+        for (hop in chain.asReversed()) {
+            if (!isIpAddress(hop)) return remoteAddress
+            if (trustedProxyMatchers.none { it.matches(hop) }) return hop
+        }
+        return remoteAddress
+    }
+
+    private fun isIpAddress(value: String): Boolean {
+        if (value.isBlank() || !value.matches(Regex("[0-9a-fA-F:.]+"))) return false
+        return runCatching { InetAddress.getByName(value) }.isSuccess
     }
 
     private fun policyFor(request: HttpServletRequest): Policy? {
