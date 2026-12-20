@@ -84,9 +84,15 @@ must not be treated as the security expiry check.
   origins.
 - Terminate TLS at the hosting platform and do not expose Firestore Emulator
   ports publicly.
-- Configure gateway/WAF rate limits per IP and authenticated UID for sign-in,
-  key-transfer creation/claim, and vault writes. App Check is an abuse signal,
-  not a substitute for rate limits.
+- The application enforces first-line per-instance fixed-window limits: 10
+  Firebase bootstrap attempts/minute/IP, 10 key-transfer operations/minute/UID,
+  120 vault writes/minute/UID, and 240 vault reads/minute/UID. Responses over
+  quota return HTTP 429 with `Retry-After`; the bounded in-memory key store
+  expires old windows.
+- Configure shared/distributed gateway/WAF rate limits per IP and authenticated
+  UID across all replicas for sign-in, key-transfer creation/claim, and vault
+  writes. The application limiter is defense-in-depth, not a substitute for
+  distributed limits. App Check is an abuse signal, not a substitute for either.
 - Monitor Firestore document read/write counts and query costs. Add pagination
   before accounts are allowed to accumulate large vaults.
 - Redact Authorization, App Check tokens, pairing codes, Firebase ID tokens,
