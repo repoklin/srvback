@@ -1,6 +1,8 @@
 package com.repoklin.srvback.config
 
 import com.repoklin.srvback.security.FirebaseAuthenticationFilter
+import com.repoklin.srvback.security.ApiRateLimitFilter
+import com.repoklin.srvback.security.LocalFixedWindowRateLimiter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -15,6 +17,7 @@ class SecurityConfigCorsTest {
     private fun filter(allowedOrigins: String) = CorsFilter(
         SecurityConfig(
             firebaseAuthenticationFilter = mock(FirebaseAuthenticationFilter::class.java),
+            apiRateLimitFilter = mock(ApiRateLimitFilter::class.java),
             allowedOrigins = allowedOrigins
         ).corsConfigurationSource()
     )
@@ -70,6 +73,7 @@ class SecurityConfigCorsTest {
     fun neverUsesWildcardOrigins() {
         val configuration = SecurityConfig(
             firebaseAuthenticationFilter = mock(FirebaseAuthenticationFilter::class.java),
+            apiRateLimitFilter = mock(ApiRateLimitFilter::class.java),
             allowedOrigins = "https://vault.example.com,http://localhost"
         ).corsConfigurationSource().getCorsConfiguration(
             MockHttpServletRequest("GET", "/api/vault")
