@@ -108,6 +108,15 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
             .andExpect(status().is4xxClientError)
 
         mockMvc.perform(
+            put("/api/vault/$entryId")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(entryJson())
+        ).andExpect(status().is4xxClientError)
+
+        mockMvc.perform(delete("/api/vault/$entryId?keyFingerprint=$fingerprint"))
+            .andExpect(status().is4xxClientError)
+
+        mockMvc.perform(
             post("/api/vault/key/initialize")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"keyFingerprint":"$fingerprint","schemaVersion":1}""")
@@ -272,6 +281,27 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
             "owner-a", transferId, "AES-256-GCM", 1, nonce, ciphertext
         )
         Mockito.verify(vaultKeyTransferService).claim("owner-b", transferId)
+    }
+
+    @Test
+    fun invalidPayloadsAndUnexpectedFailuresKeepNonDisclosingHttpResponses() {
+        val invalidEntry = entryJson().replace(
+            "\"id\": \"$entryId\"",
+            "\"id\": \"not-a-stable-id\""
+        )
+        mockMvc.perform(
+            post("/api/vault")
+                .with(asUser("owner-a"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidEntry)
+        ).andExpect(status().isBadRequest)
+        Mockito.verifyNoInteractions(vaultEntryService)
+
+        BDDMockito.given(vaultEntryService.listByUid("owner-a"))
+            .willThrow(IllegalStateException("sensitive Firestore credential details"))
+        mockMvc.perform(get("/api/vault").with(asUser("owner-a")))
+            .andExpect(status().isInternalServerError)
+            .andExpect(jsonPath("$.error").value("Internal server error"))
     }
 
     private fun asUser(uid: String) = authentication(
