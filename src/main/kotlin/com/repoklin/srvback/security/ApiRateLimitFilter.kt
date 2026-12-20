@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.util.matcher.IpAddressMatcher
 import java.net.InetAddress
@@ -90,11 +91,11 @@ class LocalFixedWindowRateLimiter(
 @Component
 class ApiRateLimitFilter(
     private val limiter: LocalFixedWindowRateLimiter,
-    @Value("${app.security.rate-limit.auth-per-minute:10}") private val authPerMinute: Int,
-    @Value("${app.security.rate-limit.transfers-per-minute:10}") private val transfersPerMinute: Int,
-    @Value("${app.security.rate-limit.vault-writes-per-minute:120}") private val vaultWritesPerMinute: Int,
-    @Value("${app.security.rate-limit.vault-reads-per-minute:240}") private val vaultReadsPerMinute: Int,
-    @Value("${app.security.trusted-proxy-cidrs:}") trustedProxyCidrs: String
+    @Value("\${app.security.rate-limit.auth-per-minute:10}") private val authPerMinute: Int,
+    @Value("\${app.security.rate-limit.transfers-per-minute:10}") private val transfersPerMinute: Int,
+    @Value("\${app.security.rate-limit.vault-writes-per-minute:120}") private val vaultWritesPerMinute: Int,
+    @Value("\${app.security.rate-limit.vault-reads-per-minute:240}") private val vaultReadsPerMinute: Int,
+    @Value("\${app.security.trusted-proxy-cidrs:}") trustedProxyCidrs: String
 ) : OncePerRequestFilter() {
 
     private val trustedProxyMatchers = trustedProxyCidrs.split(',')
@@ -136,7 +137,7 @@ class ApiRateLimitFilter(
         response.setHeader("X-RateLimit-Limit", decision.limit.toString())
         response.setHeader("X-RateLimit-Remaining", decision.remaining.toString())
         if (!decision.allowed) {
-            response.status = HttpServletResponse.SC_TOO_MANY_REQUESTS
+            response.status = HttpStatus.TOO_MANY_REQUESTS.value()
             response.setHeader("Retry-After", decision.retryAfterSeconds.toString())
             response.contentType = "application/json"
             response.characterEncoding = Charsets.UTF_8.name()
