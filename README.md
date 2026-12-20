@@ -72,7 +72,7 @@ The application applies a first-line per-instance fixed-window limiter after Fir
 
 Limits can be tuned with `API_RATE_LIMIT_AUTH_PER_MINUTE`, `API_RATE_LIMIT_TRANSFERS_PER_MINUTE`, `API_RATE_LIMIT_VAULT_WRITES_PER_MINUTE`, and `API_RATE_LIMIT_VAULT_READS_PER_MINUTE`. Rejections return HTTP 429 and a `Retry-After` header. The in-memory key store is bounded and periodically expires old windows.
 
-These limits are defense-in-depth only and are local to one JVM. Production deployments with multiple replicas must enforce shared/distributed rate limits at the trusted gateway/WAF. The application deliberately does not trust arbitrary `X-Forwarded-For` headers for identity; configure forwarded headers only at the hosting proxy you control.
+These limits are defense-in-depth only and are local to one JVM. Production deployments with multiple replicas must enforce shared/distributed rate limits at the trusted gateway/WAF. The application ignores forwarded headers unless the direct peer belongs to an explicitly configured trusted proxy CIDR. Set `TRUSTED_PROXY_CIDRS` to a comma-separated list of proxy IPs/CIDRs only when the hosting proxy is configured to append the real client address to `X-Forwarded-For`. The filter walks that chain from the trusted side and ignores client-supplied prefixes. Leave the setting empty when the API is not behind a trusted proxy; never trust arbitrary forwarded headers.
 
 ## Run and test
 
