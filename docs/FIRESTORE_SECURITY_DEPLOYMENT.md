@@ -49,8 +49,16 @@ methods must apply that UID to every Firestore path.
 - The Desktop target currently uses only an explicitly registered App Check
   debug token. It is not a production-supported target until a production
   attestation strategy exists.
-- Emulator bypass is test-only. Never set
-  `FIREBASE_AUTH_EMULATOR_HOST` or disable App Check in production.
+- App Check emulator bypass is disabled by default. For local development
+  only, it can be explicitly enabled with
+  `FIREBASE_APP_CHECK_EMULATOR_BYPASS_ENABLED=true`, and only when every
+  configured emulator host is one of `localhost`, `127.0.0.1`, or `::1`.
+  Remote, malformed, or mixed local/remote emulator endpoints never bypass
+  App Check. `FIREBASE_APP_CHECK_ENFORCE_ON_EMULATOR=true` always takes
+  precedence over the bypass.
+- Keep `FIREBASE_APP_CHECK_EMULATOR_BYPASS_ENABLED=false` in production.
+  Do not configure either emulator host in production, and never disable
+  `FIREBASE_APP_CHECK_ENABLED` for a production deployment.
 
 ## Device-key metadata and recovery
 
@@ -110,6 +118,9 @@ In another shell:
 
     export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
     export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+    export FIREBASE_APP_CHECK_EMULATOR_BYPASS_ENABLED=true
     ./gradlew test bootJar --no-daemon
 
-Do not export emulator variables in production environments.
+The bypass flag is an explicit local-development opt-in and is honored only
+for loopback emulator hosts. Do not export emulator variables or enable the
+bypass in production environments.
