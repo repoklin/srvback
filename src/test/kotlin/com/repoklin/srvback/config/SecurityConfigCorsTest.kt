@@ -5,6 +5,7 @@ import com.repoklin.srvback.security.ApiRateLimitFilter
 import com.repoklin.srvback.security.LocalFixedWindowRateLimiter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -70,19 +71,55 @@ class SecurityConfigCorsTest {
     }
 
     @Test
-    fun neverUsesWildcardOrigins() {
+    fun rejectsWildcardOriginsDuringConfiguration() {
+        assertThrows(IllegalArgumentException::class.java) {
+            filter("*")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            filter("https://*.example.com")
+        }
+    }
+
+    @Test
+    fun rejectsOriginsContainingPathsQueriesOrFragments() {
+        listOf(
+            "https://vault.example.com/app",
+            "https://vault.example.com?tenant=one",
+            "https://vault.example.com#fragment"
+        ).forEach { origin ->
+            assertThrows(IllegalArgumentException::class.java) {
+                filter(origin)
+            }
+        }
+    }
+
+    @Test
+    fun rejectsEmptyDuplicateAndNonHttpOrigins() {
+        listOf(
+            "https://vault.example.com,,http://localhost",
+            "https://vault.example.com,https://vault.example.com",
+            "ftp://vault.example.com"
+        ).forEach { origins ->
+            assertThrows(IllegalArgumentException::class.java) {
+                filter(origins)
+            }
+        }
+    }
+
+    @Test
+    fun keepsValidExplicitOriginsAndDoesNotEnableCredentials() {
         val configuration = SecurityConfig(
             firebaseAuthenticationFilter = mock(FirebaseAuthenticationFilter::class.java),
             apiRateLimitFilter = mock(ApiRateLimitFilter::class.java),
-            allowedOrigins = "https://vault.example.com,http://localhost"
+            allowedOrigins = "https://vault.example.com,http://localhost:3000"
         ).corsConfigurationSource().getCorsConfiguration(
             MockHttpServletRequest("GET", "/api/vault")
         )
 
         assertEquals(
-            listOf("https://vault.example.com", "http://localhost"),
+            listOf("https://vault.example.com", "http://localhost:3000"),
             configuration?.allowedOrigins
         )
-        assertFalse(configuration?.allowedOrigins?.contains("*") == true)
+        assertFalse(configuration?.allowCredentials == true)
     }
 }
