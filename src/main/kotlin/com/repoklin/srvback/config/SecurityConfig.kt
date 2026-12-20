@@ -2,6 +2,7 @@ package com.repoklin.srvback.config
 
 import com.repoklin.srvback.security.FirebaseAuthenticationFilter
 import com.repoklin.srvback.security.ApiRateLimitFilter
+import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -36,6 +37,16 @@ class SecurityConfig(
             .addFilterAfter(apiRateLimitFilter, FirebaseAuthenticationFilter::class.java)
         return http.build()
     }
+
+    /**
+     * Keep the limiter inside Spring Security, after FirebaseAuthenticationFilter.
+     * Registering it in the outer servlet chain would run it before the verified UID exists.
+     */
+    @Bean
+    fun apiRateLimitFilterRegistration(filter: ApiRateLimitFilter): FilterRegistrationBean<ApiRateLimitFilter> =
+        FilterRegistrationBean(filter).apply {
+            isEnabled = false
+        }
 
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
