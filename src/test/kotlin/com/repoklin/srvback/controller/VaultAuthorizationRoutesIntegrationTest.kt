@@ -294,7 +294,13 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
                 .with(asUser("owner-a"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(invalidEntry)
-        ).andExpect(status().isBadRequest)
+        ).andReturn().response.let { response ->
+            org.junit.jupiter.api.Assertions.assertEquals(
+                400,
+                response.status,
+                "Expected invalid request ID to return 400, got ${response.status}: ${response.contentAsString}"
+            )
+        }
         Mockito.verifyNoInteractions(vaultEntryService)
 
         BDDMockito.given(vaultEntryService.listByUid("owner-a"))
