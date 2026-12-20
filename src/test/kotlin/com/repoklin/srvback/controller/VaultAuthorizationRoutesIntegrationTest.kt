@@ -295,6 +295,7 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(invalidEntry)
         ).andReturn().response.let { response ->
+            println("Invalid vault create response: status=${response.status}, body=${response.contentAsString}")
             org.junit.jupiter.api.Assertions.assertEquals(
                 400,
                 response.status,
