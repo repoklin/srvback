@@ -16,6 +16,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    fun mapsFrameworkValidationFailuresToGenericBadRequestWithoutLeakingDetails() {
+        val response = handler.invalidRequest()
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.statusCode)
+        assertEquals(mapOf("error" to "Invalid request"), response.body)
+    }
+
+    @Test
     fun mapsMissingRecordsToNotFoundWithoutLeakingRecordDetails() {
         val response = handler.notFound()
 
