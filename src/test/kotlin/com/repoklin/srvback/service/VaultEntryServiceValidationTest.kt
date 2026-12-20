@@ -8,13 +8,20 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito
 import java.time.Instant
 import java.util.Base64
 
 class VaultEntryServiceValidationTest {
-    private val repository = Mockito.mock(VaultEntryRepository::class.java)
+    private val repository = Mockito.mock(
+        VaultEntryRepository::class.java,
+        Mockito.withSettings().defaultAnswer { invocation ->
+            when (invocation.method.name) {
+                "create", "save" -> invocation.getArgument<VaultEntry>(0)
+                else -> null
+            }
+        }
+    )
     private val service = VaultEntryService(repository)
 
     private val uid = "firebase-owner"
@@ -81,16 +88,13 @@ class VaultEntryServiceValidationTest {
 
     @Test
     fun createTrimsTitleAndUsesServerGeneratedCanonicalTimestamps() {
-        Mockito.`when`(repository.create(any(VaultEntry::class.java)))
-            .thenAnswer { invocation -> invocation.getArgument<VaultEntry>(0) }
-
         val created = create(title = "  Private note  ")
 
         assertEquals("Private note", created.title)
         assertTrue(created.createdAt.isAfter(Instant.EPOCH))
         assertEquals(created.createdAt, created.updatedAt)
         assertFalse(created.favorite)
-        Mockito.verify(repository).create(any(VaultEntry::class.java))
+        Mockito.verify(repository).create(created)
     }
 
     @Test
@@ -111,9 +115,6 @@ class VaultEntryServiceValidationTest {
             updatedAt = originalCreatedAt
         )
         Mockito.`when`(repository.findById(uid, id)).thenReturn(existing)
-        Mockito.`when`(repository.save(any(VaultEntry::class.java)))
-            .thenAnswer { invocation -> invocation.getArgument<VaultEntry>(0) }
-
         Thread.sleep(5)
         val updated = service.update(
             id = id,
@@ -134,7 +135,7 @@ class VaultEntryServiceValidationTest {
         assertEquals("Updated title", updated.title)
         assertTrue(updated.favorite)
         Mockito.verify(repository).findById(uid, id)
-        Mockito.verify(repository).save(any(VaultEntry::class.java))
+        Mockito.verify(repository).save(updated)
     }
 
     @Test
