@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository
 import java.time.Instant
 import java.util.concurrent.ExecutionException
 
+private val VAULT_DOCUMENT_ID = Regex("[a-f0-9]{32}")
+
 data class VaultEntryPage(
     val entries: List<VaultEntry>,
     val nextCursor: String?
@@ -39,7 +41,7 @@ class VaultEntryRepository(private val firestore: Firestore) {
         require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
         require(limit in 1..100) { "Page size must be between 1 and 100" }
         if (cursor != null) {
-            require(ENTRY_ID.matches(cursor)) { "Invalid vault page cursor" }
+            require(VAULT_DOCUMENT_ID.matches(cursor)) { "Invalid vault page cursor" }
         }
 
         val ownerCollection = collection(uid)
