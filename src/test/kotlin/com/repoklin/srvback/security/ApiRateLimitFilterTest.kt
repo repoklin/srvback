@@ -13,13 +13,13 @@ import org.springframework.security.core.context.SecurityContextHolder
 import java.util.concurrent.atomic.AtomicInteger
 
 class ApiRateLimitFilterTest {
-    private fun filter() = ApiRateLimitFilter(
+    private fun filter(trustedProxyCidrs: String = "") = ApiRateLimitFilter(
         limiter = LocalFixedWindowRateLimiter(),
         authPerMinute = 1,
         transfersPerMinute = 1,
         vaultWritesPerMinute = 1,
         vaultReadsPerMinute = 1,
-        trustedProxyCidrs = ""
+        trustedProxyCidrs = trustedProxyCidrs
     )
 
     @AfterEach
@@ -48,6 +48,54 @@ class ApiRateLimitFilterTest {
         assertEquals(200, firstResponse.status)
         assertEquals(429, secondResponse.status)
         assertEquals("60", secondResponse.getHeader("Retry-After"))
+        assertEquals(1, passed.get())
+    }
+
+    @Test
+    fun firebaseBootstrapUsesForwardedClientIpOnlyBehindAnExplicitlyTrustedProxy() {
+        val filter = filter("10.0.0.0/8")
+        val passed = AtomicInteger()
+        val chain = FilterChain { _, _ -> passed.incrementAndGet() }
+
+        val first = request("POST", "/api/auth/firebase", "10.0.0.10").apply {
+            addHeader("X-Forwarded-For", "203.0.113.10")
+        }
+        val second = request("POST", "/api/auth/firebase", "10.0.0.10").apply {
+            addHeader("X-Forwarded-For", "203.0.113.11")
+        }
+
+        val firstResponse = MockHttpServletResponse()
+        val secondResponse = MockHttpServletResponse()
+        filter.doFilter(first, firstResponse, chain)
+        filter.doFilter(second, secondResponse, chain)
+
+        assertEquals(200, firstResponse.status)
+        assertEquals(200, secondResponse.status)
+        assertEquals(2, passed.get())
+    }
+
+    @Test
+    fun allForwardedHeaderFieldsAreCombinedBeforeResolvingTheClientIp() {
+        val filter = filter("10.0.0.0/8")
+        val passed = AtomicInteger()
+        val chain = FilterChain { _, _ -> passed.incrementAndGet() }
+
+        val first = request("POST", "/api/auth/firebase", "10.0.0.10").apply {
+            addHeader("X-Forwarded-For", "198.51.100.101")
+            addHeader("X-Forwarded-For", "203.0.113.20")
+        }
+        val second = request("POST", "/api/auth/firebase", "10.0.0.10").apply {
+            addHeader("X-Forwarded-For", "198.51.100.202")
+            addHeader("X-Forwarded-For", "203.0.113.20")
+        }
+
+        val firstResponse = MockHttpServletResponse()
+        val secondResponse = MockHttpServletResponse()
+        filter.doFilter(first, firstResponse, chain)
+        filter.doFilter(second, secondResponse, chain)
+
+        assertEquals(200, firstResponse.status)
+        assertEquals(429, secondResponse.status)
         assertEquals(1, passed.get())
     }
 
