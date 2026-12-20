@@ -25,6 +25,7 @@ data class RateLimitDecision(
  * a shared gateway/WAF rate limiter; this in-memory store is deliberately not presented as
  * a distributed quota.
  */
+@Component
 class LocalFixedWindowRateLimiter(
     private val windowMillis: Long = 60_000,
     private val maximumKeys: Int = 20_000
