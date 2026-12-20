@@ -26,7 +26,8 @@ class FirebaseAuthenticationFilterTest {
         enabled: Boolean = true,
         firestoreEmulatorHost: String = "",
         authEmulatorHost: String = "",
-        enforceOnEmulator: Boolean = false
+        enforceOnEmulator: Boolean = false,
+        emulatorBypassEnabled: Boolean = false
     ) = FirebaseAuthenticationFilter(
         authService = authService,
         appCheck = appCheck,
@@ -34,7 +35,8 @@ class FirebaseAuthenticationFilterTest {
         appCheckEnabled = enabled,
         firestoreEmulatorHost = firestoreEmulatorHost,
         authEmulatorHost = authEmulatorHost,
-        enforceAppCheckOnEmulator = enforceOnEmulator
+        enforceAppCheckOnEmulator = enforceOnEmulator,
+        emulatorAppCheckBypassEnabled = emulatorBypassEnabled
     )
 
     private fun request(
@@ -90,7 +92,8 @@ class FirebaseAuthenticationFilterTest {
         newFilter(
             enabled = true,
             firestoreEmulatorHost = "127.0.0.1:8080",
-            enforceOnEmulator = false
+            enforceOnEmulator = false,
+            emulatorBypassEnabled = true
         ).doFilter(httpRequest, response, chain)
 
         assertEquals(200, response.status)
@@ -99,6 +102,72 @@ class FirebaseAuthenticationFilterTest {
         verify(authService).verifyIdToken("firebase-token")
     }
 
+    @Test
+    fun doesNotBypassAppCheckForLocalEmulatorsWithoutExplicitOptIn() {
+        val httpRequest = request(appCheckToken = null)
+        val response = MockHttpServletResponse()
+        var reachedChain = false
+        val chain = FilterChain { _, _ -> reachedChain = true }
+
+        newFilter(
+            firestoreEmulatorHost = "localhost:8080",
+            emulatorBypassEnabled = false
+        ).doFilter(httpRequest, response, chain)
+
+        assertEquals(401, response.status)
+        assertFalse(reachedChain)
+        verifyNoInteractions(authService)
+        verifyNoInteractions(appCheck)
+    }
+
+    @Test
+    fun neverBypassesAppCheckForRemoteOrMalformedEmulatorHosts() {
+        val unsafeConfigurations = listOf(
+            "firebase-emulator:8080" to "",
+            "10.0.0.12:8080" to "",
+            "localhost:bad-port" to "",
+            "127.0.0.1:8080" to "firebase-auth:9099"
+        )
+
+        unsafeConfigurations.forEach { (firestoreHost, authHost) ->
+            val httpRequest = request(appCheckToken = null)
+            val response = MockHttpServletResponse()
+            var reachedChain = false
+            val chain = FilterChain { _, _ -> reachedChain = true }
+
+            newFilter(
+                firestoreEmulatorHost = firestoreHost,
+                authEmulatorHost = authHost,
+                emulatorBypassEnabled = true
+            ).doFilter(httpRequest, response, chain)
+
+            assertEquals(401, response.status, "Expected App Check enforcement for $firestoreHost / $authHost")
+            assertFalse(reachedChain)
+        }
+        verifyNoInteractions(authService)
+        verifyNoInteractions(appCheck)
+    }
+
+    @Test
+    fun permitsExplicitBypassOnlyForRecognizedLoopbackEmulatorAddresses() {
+        listOf("localhost:8080", "127.0.0.1:8080", "[::1]:8080").forEach { host ->
+            `when`(authService.verifyIdToken("firebase-token"))
+                .thenReturn(AuthenticatedUser("uid-1", "user@example.com", true))
+            val httpRequest = request(appCheckToken = null)
+            val response = MockHttpServletResponse()
+            var reachedChain = false
+            val chain = FilterChain { _, _ -> reachedChain = true }
+
+            newFilter(
+                firestoreEmulatorHost = host,
+                emulatorBypassEnabled = true
+            ).doFilter(httpRequest, response, chain)
+
+            assertEquals(200, response.status, "Expected local emulator bypass for $host")
+            assertTrue(reachedChain)
+        }
+        verifyNoInteractions(appCheck)
+    }
     @Test
     fun enforcesAppCheckInEmulatorWhenConfigured() {
         val httpRequest = request(appCheckToken = null)
@@ -109,7 +178,8 @@ class FirebaseAuthenticationFilterTest {
         newFilter(
             enabled = true,
             authEmulatorHost = "127.0.0.1:9099",
-            enforceOnEmulator = true
+            enforceOnEmulator = true,
+            emulatorBypassEnabled = true
         ).doFilter(httpRequest, response, chain)
 
         assertEquals(401, response.status)
