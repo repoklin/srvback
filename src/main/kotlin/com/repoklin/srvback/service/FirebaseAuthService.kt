@@ -9,10 +9,10 @@ data class AuthenticatedUser(val uid: String, val email: String?, val emailVerif
 
 @Service
 class FirebaseAuthService(private val firebaseAuth: FirebaseAuth) {
-    fun verifyIdToken(idToken: String, checkRevoked: Boolean = true): AuthenticatedUser {
+    fun verifyIdToken(idToken: String): AuthenticatedUser {
         if (idToken.isBlank() || idToken.length > 16_384) throw InvalidCredentialsException()
         return try {
-            val decoded: FirebaseToken = firebaseAuth.verifyIdToken(idToken, checkRevoked)
+            val decoded: FirebaseToken = firebaseAuth.verifyIdToken(idToken, true)
             val firebase = decoded.claims["firebase"] as? Map<*, *>
             val provider = firebase?.get("sign_in_provider")?.toString()
             val email = decoded.claims["email"] as? String
