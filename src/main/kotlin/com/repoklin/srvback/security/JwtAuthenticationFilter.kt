@@ -25,7 +25,8 @@ class FirebaseAuthenticationFilter(
     @Value("\${app.security.app-check.enabled:true}") private val appCheckEnabled: Boolean,
     @Value("\${firebase.emulator-host:}") private val firestoreEmulatorHost: String,
     @Value("\${firebase.auth-emulator-host:}") private val authEmulatorHost: String,
-    @Value("\${app.security.app-check.enforce-on-emulator:false}") private val enforceAppCheckOnEmulator: Boolean
+    @Value("\${app.security.app-check.enforce-on-emulator:false}") private val enforceAppCheckOnEmulator: Boolean,
+    @Value("\${app.security.app-check.emulator-bypass-enabled:false}") private val emulatorAppCheckBypassEnabled: Boolean
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         val isPublicEndpoint = request.requestURI == "/actuator/health" || request.requestURI == "/api/auth/firebase" || request.method == "OPTIONS"
