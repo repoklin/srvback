@@ -88,7 +88,7 @@ class SecurityConfig(
                 !origin.contains('*') &&
                     uri != null &&
                     uri.isAbsolute &&
-                    uri.scheme in setOf("http", "https") &&
+                    (uri.scheme == "http" || uri.scheme == "https") &&
                     !uri.host.isNullOrBlank() &&
                     uri.rawUserInfo == null &&
                     uri.rawPath.isNullOrEmpty() &&
