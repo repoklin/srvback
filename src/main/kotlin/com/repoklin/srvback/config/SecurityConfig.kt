@@ -17,6 +17,7 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 import java.net.URI
+import java.util.Locale
 
 @Configuration
 @EnableWebSecurity
@@ -82,23 +83,28 @@ class SecurityConfig(
             "APP_CORS_ALLOWED_ORIGINS must not contain duplicate origins"
         }
 
-        origins.forEach { origin ->
+        val normalizedOrigins = origins.map { origin ->
             val uri = runCatching { URI(origin) }.getOrNull()
             require(
                 !origin.contains('*') &&
                     uri != null &&
                     uri.isAbsolute &&
-                    (uri.scheme == "http" || uri.scheme == "https") &&
+                    (uri.scheme.equals("http", ignoreCase = true) ||
+                        uri.scheme.equals("https", ignoreCase = true)) &&
                     !uri.host.isNullOrBlank() &&
                     uri.rawUserInfo == null &&
                     uri.rawPath.isNullOrEmpty() &&
                     uri.rawQuery == null &&
                     uri.rawFragment == null &&
+                    uri.rawAuthority?.endsWith(":") != true &&
                     (uri.port == -1 || uri.port in 1..65535)
             ) {
-                "APP_CORS_ALLOWED_ORIGINS must contain exact HTTP(S) origins without wildcards, paths, queries, or fragments"
+                "APP_CORS_ALLOWED_ORIGINS must contain exact HTTP(S) origins without wildcards, paths, queries, fragments, or empty ports"
             }
+
+            // URI schemes are case-insensitive; normalize them so browser Origin values match.
+            origin.replaceRange(0, origin.indexOf("://"), uri.scheme.lowercase(Locale.ROOT))
         }
-        return origins
+        return normalizedOrigins
     }
 }
