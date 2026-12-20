@@ -294,14 +294,9 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
                 .with(asUser("owner-a"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(invalidEntry)
-        ).andReturn().response.let { response ->
-            println("Invalid vault create response: status=${response.status}, body=${response.contentAsString}")
-            org.junit.jupiter.api.Assertions.assertEquals(
-                400,
-                response.status,
-                "Expected invalid request ID to return 400, got ${response.status}: ${response.contentAsString}"
-            )
-        }
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("Invalid request"))
         Mockito.verifyNoInteractions(vaultEntryService)
 
         BDDMockito.given(vaultEntryService.listByUid("owner-a"))
@@ -309,6 +304,112 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
         mockMvc.perform(get("/api/vault").with(asUser("owner-a")))
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.error").value("Internal server error"))
+    }
+
+    @Test
+    fun unknownAndForeignEntryIdsHaveIdenticalNotFoundResponses() {
+        val missingId = "c".repeat(32)
+        BDDMockito.given(
+            vaultEntryService.update(
+                entryId, "owner-b", entryId, fingerprint, VaultKind.NOTE, "Private note",
+                "AES-256-GCM", 1, nonce, ciphertext, true
+            )
+        ).willThrow(NoSuchElementException("record belongs to another user"))
+        BDDMockito.given(
+            vaultEntryService.update(
+                missingId, "owner-b", missingId, fingerprint, VaultKind.NOTE, "Private note",
+                "AES-256-GCM", 1, nonce, ciphertext, true
+            )
+        ).willThrow(NoSuchElementException("record does not exist"))
+
+        val foreignUpdate = mockMvc.perform(
+            put("/api/vault/$entryId")
+                .with(asUser("owner-b"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(entryJson())
+        ).andReturn().response
+        val missingUpdate = mockMvc.perform(
+            put("/api/vault/$missingId")
+                .with(asUser("owner-b"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(entryJson(idOverride = missingId))
+        ).andReturn().response
+
+        assertEquals(404, foreignUpdate.status)
+        assertEquals(foreignUpdate.status, missingUpdate.status)
+        assertEquals(foreignUpdate.contentAsString, missingUpdate.contentAsString)
+
+        BDDMockito.willThrow(NoSuchElementException("record belongs to another user"))
+            .given(vaultEntryService).delete(entryId, "owner-b", fingerprint)
+        BDDMockito.willThrow(NoSuchElementException("record does not exist"))
+            .given(vaultEntryService).delete(missingId, "owner-b", fingerprint)
+
+        val foreignDelete = mockMvc.perform(
+            delete("/api/vault/$entryId?keyFingerprint=$fingerprint").with(asUser("owner-b"))
+        ).andReturn().response
+        val missingDelete = mockMvc.perform(
+            delete("/api/vault/$missingId?keyFingerprint=$fingerprint").with(asUser("owner-b"))
+        ).andReturn().response
+
+        assertEquals(404, foreignDelete.status)
+        assertEquals(foreignDelete.status, missingDelete.status)
+        assertEquals(foreignDelete.contentAsString, missingDelete.contentAsString)
+    }
+
+    @Test
+    fun unknownAndForeignKeyTransfersHaveIdenticalNotFoundResponses() {
+        val missingTransferId = "c".repeat(32)
+        BDDMockito.given(vaultKeyTransferService.claim("owner-b", transferId))
+            .willThrow(NoSuchElementException("transfer belongs to a different user"))
+        BDDMockito.given(vaultKeyTransferService.claim("owner-b", missingTransferId))
+            .willThrow(NoSuchElementException("transfer does not exist"))
+
+        val foreign = mockMvc.perform(
+            post("/api/vault/key-transfers/$transferId/claim").with(asUser("owner-b"))
+        ).andReturn().response
+        val missing = mockMvc.perform(
+            post("/api/vault/key-transfers/$missingTransferId/claim").with(asUser("owner-b"))
+        ).andReturn().response
+
+        assertEquals(404, foreign.status)
+        assertEquals(foreign.status, missing.status)
+        assertEquals(foreign.contentAsString, missing.contentAsString)
+    }
+
+    @Test
+    fun invalidPageBoundariesAndMalformedRequestBodiesReturnGenericBadRequest() {
+        BDDMockito.given(vaultEntryService.pageByUid("owner-a", 101, null))
+            .willThrow(IllegalArgumentException("Page size must be between 1 and 100"))
+        BDDMockito.given(vaultEntryService.pageByUid("owner-a", 25, "invalid-cursor"))
+            .willThrow(IllegalArgumentException("Invalid vault page cursor"))
+
+        mockMvc.perform(get("/api/vault/page?limit=101").with(asUser("owner-a")))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("Invalid request"))
+
+        mockMvc.perform(get("/api/vault/page?limit=25&cursor=invalid-cursor").with(asUser("owner-a")))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("Invalid request"))
+
+        val invalidEnum = entryJson().replace("\"kind\": \"NOTE\"", "\"kind\": \"UNKNOWN\"")
+        mockMvc.perform(
+            post("/api/vault")
+                .with(asUser("owner-a"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidEnum)
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("Invalid request"))
+
+        val invalidSchema = entryJson().replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+        mockMvc.perform(
+            post("/api/vault")
+                .with(asUser("owner-a"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidSchema)
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error").value("Invalid request"))
     }
 
     private fun asUser(uid: String) = authentication(
@@ -344,9 +445,9 @@ class VaultAuthorizationRoutesIntegrationTest @Autowired constructor(
         expiresAt = Instant.parse("2026-12-20T10:05:00Z")
     )
 
-    private fun entryJson(forgedUid: String? = null): String = """
+    private fun entryJson(forgedUid: String? = null, idOverride: String = entryId): String = """
         {
-          "id": "$entryId",
+          "id": "$idOverride",
           "keyFingerprint": "$fingerprint",
           "kind": "NOTE",
           "title": "Private note",
