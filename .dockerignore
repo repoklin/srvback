@@ -1,0 +1,12 @@
+.git
+.github
+.gradle
+build
+.idea
+.kotlin
+.vscode
+*.iml
+.env
+.env.*
+secrets
+**/secrets
