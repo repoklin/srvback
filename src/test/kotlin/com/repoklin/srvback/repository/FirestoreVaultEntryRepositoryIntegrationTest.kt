@@ -226,4 +226,79 @@ class FirestoreVaultEntryRepositoryIntegrationTest {
             firestore.close()
         }
     }
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
+    fun vaultPagesAreBoundedStableAndScopedToTheAuthenticatedUid() {
+        val firestore = FirestoreOptions.newBuilder()
+            .setProjectId("kripta-test")
+            .setEmulatorHost(System.getenv("FIRESTORE_EMULATOR_HOST"))
+            .setCredentials(GoogleCredentials.create(AccessToken("owner", java.util.Date(Long.MAX_VALUE))))
+            .build()
+            .service
+        val repository = VaultEntryRepository(firestore)
+        val metadata = VaultKeyMetadataService(VaultKeyMetadataRepository(firestore))
+        val ownerUid = "page-owner-${UUID.randomUUID()}"
+        val otherUid = "page-other-${UUID.randomUUID()}"
+        val fingerprint = "d".repeat(64)
+        val otherFingerprint = "e".repeat(64)
+        metadata.registerOrVerify(ownerUid, fingerprint, 1)
+        metadata.registerOrVerify(otherUid, otherFingerprint, 1)
+
+        fun entry(uid: String, id: String, keyFingerprint: String) = VaultEntry(
+            id = id,
+            uid = uid,
+            keyFingerprint = keyFingerprint,
+            kind = VaultKind.NOTE,
+            title = "Encrypted page fixture",
+            algorithm = "AES-256-GCM",
+            schemaVersion = 1,
+            nonce = Base64.getEncoder().encodeToString(ByteArray(12)),
+            ciphertext = Base64.getEncoder().encodeToString(ByteArray(32)),
+            favorite = false,
+            createdAt = Instant.EPOCH,
+            updatedAt = Instant.EPOCH
+        )
+
+        try {
+            (1..7).forEach { index ->
+                repository.create(entry(ownerUid, index.toString(16).padStart(32, '0'), fingerprint))
+            }
+            repository.create(entry(otherUid, "f".repeat(32), otherFingerprint))
+
+            val collected = mutableListOf<VaultEntry>()
+            var cursor: String? = null
+            var pageCount = 0
+            do {
+                val page = repository.findPageByUid(ownerUid, limit = 3, cursor = cursor)
+                assertTrue(page.entries.size <= 3)
+                collected += page.entries
+                cursor = page.nextCursor
+                pageCount += 1
+            } while (cursor != null && pageCount < 10)
+
+            assertEquals(3, pageCount)
+            assertEquals(7, collected.size)
+            assertEquals(7, collected.map { it.id }.toSet().size)
+            assertEquals(
+                (1..7).map { it.toString(16).padStart(32, '0') },
+                collected.map { it.id }
+            )
+            assertTrue(collected.all { it.uid == ownerUid })
+            assertThrows(IllegalArgumentException::class.java) {
+                repository.findPageByUid(ownerUid, 0, null)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                repository.findPageByUid(ownerUid, 101, null)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                repository.findPageByUid(ownerUid, 3, "not-a-valid-cursor")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                repository.findPageByUid(ownerUid, 3, "a".repeat(32))
+            }
+        } finally {
+            firestore.close()
+        }
+    }
+
 }
