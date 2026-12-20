@@ -12,8 +12,8 @@ import jakarta.validation.ConstraintViolationException
 @ControllerAdvice
 class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException::class)
-    fun badRequest(ex: IllegalArgumentException) =
-        ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to (ex.message ?: "Invalid request")))
+    fun badRequest() =
+        ResponseEntity.status(HttpStatus.BAD_REQUEST).body(mapOf("error" to "Invalid request"))
     @ExceptionHandler(
         MethodArgumentNotValidException::class,
         ConstraintViolationException::class,

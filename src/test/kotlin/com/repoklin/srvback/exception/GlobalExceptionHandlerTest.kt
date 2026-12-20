@@ -8,11 +8,11 @@ class GlobalExceptionHandlerTest {
     private val handler = GlobalExceptionHandler()
 
     @Test
-    fun mapsInvalidRequestsToBadRequest() {
-        val response = handler.badRequest(IllegalArgumentException("Invalid vault entry ID"))
+    fun mapsInvalidRequestsToGenericBadRequestWithoutEchoingInternalMessages() {
+        val response = handler.badRequest()
 
         assertEquals(HttpStatus.BAD_REQUEST, response.statusCode)
-        assertEquals("Invalid vault entry ID", response.body?.get("error"))
+        assertEquals(mapOf("error" to "Invalid request"), response.body)
     }
 
     @Test
