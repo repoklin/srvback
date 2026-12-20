@@ -101,7 +101,7 @@ class FirebaseAuthEmulatorIntegrationTest {
             claims.put("iss", "https://securetoken.google.com/a-different-firebase-project")
         }
         assertThrows(InvalidCredentialsException::class.java) {
-            service.verifyIdToken(wrongProject, checkRevoked = false)
+            service.verifyIdToken(wrongProject)
         }
     }
 
