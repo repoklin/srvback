@@ -40,7 +40,7 @@ class SecurityConfigCorsTest {
 
         assertEquals(200, response.status)
         assertEquals("https://vault.example.com", response.getHeader("Access-Control-Allow-Origin"))
-        assertTrue(response.getHeader("Access-Control-Allow-Headers").contains("X-Firebase-AppCheck"))
+        assertTrue(response.getHeader("Access-Control-Allow-Headers")?.contains("X-Firebase-AppCheck") == true)
         assertFalse(response.getHeader("Access-Control-Allow-Credentials") == "true")
         assertFalse(reachedApplication)
     }
