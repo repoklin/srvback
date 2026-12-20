@@ -1,12 +1,19 @@
 package com.repoklin.srvback.repository
 
 import com.google.cloud.firestore.Firestore
+import com.google.cloud.firestore.FieldPath
+import com.google.cloud.firestore.Query
 import com.repoklin.srvback.exception.VaultKeyConflictException
 import com.repoklin.srvback.model.VaultEntry
 import com.repoklin.srvback.model.VaultKind
 import org.springframework.stereotype.Repository
 import java.time.Instant
 import java.util.concurrent.ExecutionException
+
+data class VaultEntryPage(
+    val entries: List<VaultEntry>,
+    val nextCursor: String?
+)
 
 @Repository
 class VaultEntryRepository(private val firestore: Firestore) {
@@ -20,6 +27,32 @@ class VaultEntryRepository(private val firestore: Firestore) {
     fun findAllByUid(uid: String): List<VaultEntry> =
         collection(uid).get().get().documents.mapNotNull { doc -> fromMap(doc.id, uid, doc.data) }
             .sortedWith(compareByDescending<VaultEntry> { it.favorite }.thenByDescending { it.updatedAt })
+
+    /**
+     * Reads a bounded slice of a user's vault in stable document-ID order.
+     *
+     * The cursor is an opaque continuation value containing only the last document ID.
+     * UID is always taken from the verified principal by the service/controller and is
+     * never accepted from the cursor or request body.
+     */
+    fun findPageByUid(uid: String, limit: Int, cursor: String?): VaultEntryPage {
+        require(uid.isNotBlank()) { "Authenticated Firebase UID is required" }
+        require(limit in 1..100) { "Page size must be between 1 and 100" }
+        if (cursor != null) {
+            require(ENTRY_ID.matches(cursor)) { "Invalid vault page cursor" }
+        }
+
+        val baseQuery = collection(uid)
+            .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
+        val pagedQuery = (if (cursor == null) baseQuery else baseQuery.startAfter(cursor))
+            .limit(limit + 1)
+        val snapshots = pagedQuery.get().get().documents
+        val hasMore = snapshots.size > limit
+        val pageDocuments = snapshots.take(limit)
+        val entries = pageDocuments.mapNotNull { doc -> fromMap(doc.id, uid, doc.data) }
+        val nextCursor = if (hasMore) pageDocuments.lastOrNull()?.id else null
+        return VaultEntryPage(entries = entries, nextCursor = nextCursor)
+    }
 
     /**
      * Compares the key fingerprint and creates the first entry inside one Firestore
