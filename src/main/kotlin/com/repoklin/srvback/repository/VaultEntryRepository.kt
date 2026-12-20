@@ -42,9 +42,15 @@ class VaultEntryRepository(private val firestore: Firestore) {
             require(ENTRY_ID.matches(cursor)) { "Invalid vault page cursor" }
         }
 
-        val baseQuery = collection(uid)
+        val ownerCollection = collection(uid)
+        val baseQuery = ownerCollection
             .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
-        val pagedQuery = (if (cursor == null) baseQuery else baseQuery.startAfter(cursor))
+        val anchor = cursor?.let { id ->
+            val snapshot = ownerCollection.document(id).get().get()
+            require(snapshot.exists()) { "Vault page cursor no longer exists" }
+            snapshot
+        }
+        val pagedQuery = (if (anchor == null) baseQuery else baseQuery.startAfter(anchor))
             .limit(limit + 1)
         val snapshots = pagedQuery.get().get().documents
         val hasMore = snapshots.size > limit
